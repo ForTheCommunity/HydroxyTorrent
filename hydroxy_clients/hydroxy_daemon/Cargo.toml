@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-hydroxy_config = { path = "../hydroxy_config" }
-hydroxy_engine = { path = "../hydroxy_engine" }
+hydroxy_config = { path = "../../hydroxy_core/hydroxy_config" }
+hydroxy_engine = { path = "../../hydroxy_core/hydroxy_engine" }
 
 # third party dependencies
 tracing = "0.1.44"
