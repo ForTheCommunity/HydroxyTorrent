@@ -36,6 +36,12 @@ dht_port = 9999
 #   - dht.aelitis.com:6881
 dht_bootstrap_routers = []
 
+# Enable or disable BEP 0014 Local Service Discovery (LSD / LPD) over LAN multicast
+# (`239.192.152.143:6771` IPv4 and `[ff15::efc0:988f]:6771` IPv6) to discover peers
+# on the same Wi-Fi / Ethernet network without internet tracker roundtrips.
+# Note: Automatically disabled per-torrent for private torrents (BEP 0027).
+lpd_enabled = true
+
 
 # ------------------------------------------------------------------------------
 # 2. Storage Locations & Watch Directories

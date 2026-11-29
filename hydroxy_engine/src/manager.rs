@@ -1,5 +1,6 @@
 use anyhow::Result;
 use hydroxy_config::HydroxyConfig;
+use hydroxy_dht::DHTHandle;
 use hydroxy_storage_io::TorrentDirData;
 use hydroxy_utils::torrent_info::TorrentInfo;
 use std::{
@@ -12,7 +13,7 @@ use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 use crate::{
-    control::TorrentControlRegistry, peer_listener::InboundTorrentRegistry,
+    control::TorrentControlRegistry, lpd::LPDHandle, peer_listener::InboundTorrentRegistry,
     queue::DownloadQueueManager, stats::stats_registry::StatsRegistry, torrent_task::TorrentTask,
 };
 
@@ -25,7 +26,8 @@ impl Manager {
         inbound_registry: Arc<InboundTorrentRegistry>,
         queue_manager: Arc<DownloadQueueManager>,
         listen_port: u16,
-        dht_handle: Option<hydroxy_dht::DHTHandle>,
+        dht_handle: Option<DHTHandle>,
+        lpd_handle: Option<LPDHandle>,
     ) -> Result<()> {
         info!(target: "major", "Hydroxy Engine Started...");
 
@@ -195,6 +197,7 @@ impl Manager {
                             inbound_registry: inbound_registry.clone(),
                             queue_manager: queue_manager.clone(),
                             dht_handle: dht_handle.clone(),
+                            lpd_handle: lpd_handle.clone(),
                         };
 
                         let active_torrents_ref = active_torrents.clone();

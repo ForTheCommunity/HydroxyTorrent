@@ -63,6 +63,8 @@ pub struct NetworkConfig {
     pub dht_port: u16,
     #[serde(default)]
     pub dht_bootstrap_routers: Vec<String>,
+    #[serde(default = "default_true")]
+    pub lpd_enabled: bool,
 }
 
 fn default_max_active_downloads() -> usize {
@@ -390,6 +392,7 @@ password = "hashed_password"
         let config: HydroxyConfig =
             toml::from_str(toml_str).expect("Failed to deserialize legacy config");
         assert_eq!(config.effective_max_active_downloads(), 7);
+        assert!(config.network_config.lpd_enabled);
         assert_eq!(config.limitations.max_active_uploads, 5);
         assert_eq!(config.limitations.dont_count_slow_torrents, true);
         assert_eq!(

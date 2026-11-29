@@ -13,6 +13,7 @@ pub mod control;
 mod errors;
 pub mod fast_ext;
 pub mod log_broadcast;
+pub mod lpd;
 mod manager;
 pub mod peer_listener;
 mod peer_worker;
@@ -144,6 +145,45 @@ impl HydroxyEngine {
             None
         };
 
+        let lpd_handle = if config.network_config.lpd_enabled {
+            let lpd_cfg = crate::lpd::LPDConfig {
+                peer_listen_port: listen_port,
+                lpd_bind_port: crate::lpd::LPD_PORT,
+                enable_ipv4: listen_address.is_unspecified() || listen_address.is_ipv4(),
+                enable_ipv6: listen_address.is_unspecified() || listen_address.is_ipv6(),
+                ..Default::default()
+            };
+            match crate::lpd::LPDService::start(lpd_cfg).await {
+                Ok((lpd_node, handle)) => {
+                    let shutdown_notify = control_registry.shutdown_notify();
+                    tokio::spawn(async move {
+                        shutdown_notify.notified().await;
+                        lpd_node.shutdown();
+                    });
+                    info!(
+                        target: "major",
+                        "Local Peer Discovery active on UDP multicast port {}",
+                        crate::lpd::LPD_PORT
+                    );
+                    Some(handle)
+                }
+                Err(e) => {
+                    warn!(
+                        target: "major",
+                        "Failed to start Local Peer Discovery on UDP port {}: {}",
+                        crate::lpd::LPD_PORT, e
+                    );
+                    None
+                }
+            }
+        } else {
+            info!(
+                target: "major",
+                "Local Peer Discovery disabled by configuration"
+            );
+            None
+        };
+
         Manager::start(
             stats_registry,
             control_registry,
@@ -151,6 +191,7 @@ impl HydroxyEngine {
             queue_manager,
             listen_port,
             dht_handle,
+            lpd_handle,
         )
         .await?;
 

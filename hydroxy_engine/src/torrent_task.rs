@@ -19,6 +19,7 @@ use tracing::{info, warn};
 use crate::{
     control::{TorrentCommand, TorrentControlRegistry},
     errors::EngineError,
+    lpd::LPDHandle,
     peer_listener::{InboundConnection, InboundTorrentRegistry},
     peer_worker::{PeerState, PeerWorker},
     piece_allocator::PieceAllocator,
@@ -59,6 +60,7 @@ pub struct TorrentTask {
     pub inbound_registry: Arc<InboundTorrentRegistry>,
     pub queue_manager: Arc<DownloadQueueManager>,
     pub dht_handle: Option<DHTHandle>,
+    pub lpd_handle: Option<LPDHandle>,
 }
 
 impl TorrentTask {
@@ -130,6 +132,17 @@ impl TorrentTask {
                 status: "Updating...".to_string(),
                 peers: 0,
                 interval: 120,
+                next_announce: 0,
+            });
+        }
+
+        if !is_private && self.lpd_handle.is_some() {
+            tracker_stats.push(TrackerStats {
+                tier: 0,
+                url: "[LPD]".to_string(),
+                status: "Updating...".to_string(),
+                peers: 0,
+                interval: 300,
                 next_announce: 0,
             });
         }
@@ -404,8 +417,18 @@ impl TorrentTask {
             });
         }
 
-        // Announce to DHT for trackerless peer discovery (BEP 0005) if enabled and not private
+        // Announce to DHT and Local Peer Discovery if enabled and not private
         if !is_paused && (all_done || is_active_now) && !is_private {
+            if let Some(ref lpd) = self.lpd_handle {
+                lpd.register_swarm(
+                    info_hash,
+                    info_hash_sha1.clone(),
+                    new_peer_tx.clone(),
+                    Arc::clone(&self.stats_registry),
+                )
+                .await;
+                lpd.announce_swarm(info_hash).await;
+            }
             if let Some(dht) = self.dht_handle.clone() {
                 let dht_hash = info_hash;
                 let dht_port = self.listen_port;
@@ -686,6 +709,9 @@ impl TorrentTask {
                                                 is_active_for_announce.store(false, std::sync::atomic::Ordering::Relaxed);
                                                 worker_set.shutdown().await;
                                                 webseed_set.shutdown().await;
+                                                if let Some(ref lpd) = self.lpd_handle {
+                                                    lpd.unregister_swarm(&info_hash).await;
+                                                }
                                                 piece_allocator.lock().await.reset_in_progress();
                                                 connected_peers.lock().await.clear();
                                                 self.stats_registry.clear_peers(&info_hash_sha1);
@@ -716,6 +742,9 @@ impl TorrentTask {
                             re_announce_handle.abort();
                             worker_set.shutdown().await;
                             webseed_set.shutdown().await;
+                            if let Some(ref lpd) = self.lpd_handle {
+                                lpd.unregister_swarm(&info_hash).await;
+                            }
                             piece_allocator.lock().await.reset_in_progress();
                             connected_peers.lock().await.clear();
                             self.stats_registry.clear_peers(&info_hash_sha1);
@@ -744,6 +773,9 @@ impl TorrentTask {
                             self.queue_manager.release_download_slot(&info_hash).await;
                             worker_set.shutdown().await;
                             webseed_set.shutdown().await;
+                            if let Some(ref lpd) = self.lpd_handle {
+                                lpd.unregister_swarm(&info_hash).await;
+                            }
                             piece_allocator.lock().await.reset_in_progress();
                             connected_peers.lock().await.clear();
                             self.stats_registry.clear_peers(&info_hash_sha1);
@@ -826,6 +858,18 @@ impl TorrentTask {
 
                             let can_run = has_download_slot || all_done;
                             if can_run {
+                                if !is_private {
+                                    if let Some(ref lpd) = self.lpd_handle {
+                                        lpd.register_swarm(
+                                            info_hash,
+                                            info_hash_sha1.clone(),
+                                            new_peer_tx.clone(),
+                                            Arc::clone(&self.stats_registry),
+                                        )
+                                        .await;
+                                        lpd.announce_swarm(info_hash).await;
+                                    }
+                                }
                                 if has_download_slot && !all_done && !webseed_urls.is_empty() {
                                     Self::spawn_webseed_workers(
                                         &mut webseed_set,
@@ -1013,6 +1057,18 @@ impl TorrentTask {
 
                             let can_run = has_download_slot || recheck.completed_pieces == total_pieces;
                             if !is_paused && can_run {
+                                if !is_private {
+                                    if let Some(ref lpd) = self.lpd_handle {
+                                        lpd.register_swarm(
+                                            info_hash,
+                                            info_hash_sha1.clone(),
+                                            new_peer_tx.clone(),
+                                            Arc::clone(&self.stats_registry),
+                                        )
+                                        .await;
+                                        lpd.announce_swarm(info_hash).await;
+                                    }
+                                }
                                 if has_download_slot
                                     && recheck.completed_pieces < total_pieces
                                     && !webseed_urls.is_empty()
@@ -1161,6 +1217,16 @@ impl TorrentTask {
                             }
 
                             if !is_private && can_announce {
+                                if let Some(ref lpd) = self.lpd_handle {
+                                    lpd.register_swarm(
+                                        info_hash,
+                                        info_hash_sha1.clone(),
+                                        new_peer_tx.clone(),
+                                        Arc::clone(&self.stats_registry),
+                                    )
+                                    .await;
+                                    lpd.announce_swarm(info_hash).await;
+                                }
                                 if let Some(dht) = self.dht_handle.clone() {
                                     let dht_hash = info_hash;
                                     let dht_port = self.listen_port;
@@ -1277,6 +1343,16 @@ impl TorrentTask {
                     }
 
                     if !is_private {
+                        if let Some(ref lpd) = self.lpd_handle {
+                            lpd.register_swarm(
+                                info_hash,
+                                info_hash_sha1.clone(),
+                                new_peer_tx.clone(),
+                                Arc::clone(&self.stats_registry),
+                            )
+                            .await;
+                            lpd.announce_swarm(info_hash).await;
+                        }
                         if let Some(dht) = self.dht_handle.clone() {
                             let dht_hash = info_hash;
                             let dht_port = self.listen_port;
@@ -1503,6 +1579,9 @@ impl TorrentTask {
         is_active_for_announce.store(false, std::sync::atomic::Ordering::Relaxed);
         re_announce_handle.abort();
         webseed_set.shutdown().await;
+        if let Some(ref lpd) = self.lpd_handle {
+            lpd.unregister_swarm(&info_hash).await;
+        }
         self.inbound_registry.unregister(&info_hash).await;
         self.queue_manager.release_download_slot(&info_hash).await;
 
