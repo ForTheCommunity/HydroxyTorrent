@@ -34,23 +34,44 @@ pub struct PeerStats {
 
 impl PeerStats {
     pub fn new(ip_addr: IpAddr, port: u16, client_id: String) -> Self {
-        Self::new_with_kind(ip_addr, port, client_id, false)
+        Self::new_with_kind(ip_addr, port, client_id, false, PeerConnectionState::Choked)
+    }
+
+    pub fn new_with_initial_state(
+        ip_addr: IpAddr,
+        port: u16,
+        client_id: String,
+        initial_state: PeerConnectionState,
+    ) -> Self {
+        Self::new_with_kind(ip_addr, port, client_id, false, initial_state)
     }
 
     pub fn new_webseed(ip_addr: IpAddr, port: u16, client_id: String) -> Self {
-        let mut stats = Self::new_with_kind(ip_addr, port, client_id, true);
+        let mut stats = Self::new_with_kind(
+            ip_addr,
+            port,
+            client_id,
+            true,
+            PeerConnectionState::Connected,
+        );
         stats.progress = 100.0;
         stats
     }
 
-    fn new_with_kind(ip_addr: IpAddr, port: u16, client_id: String, is_webseed: bool) -> Self {
+    fn new_with_kind(
+        ip_addr: IpAddr,
+        port: u16,
+        client_id: String,
+        is_webseed: bool,
+        initial_state: PeerConnectionState,
+    ) -> Self {
         let now = Instant::now();
         Self {
             ip_addr,
             port,
             client_id,
             is_webseed,
-            state: PeerConnectionState::Connected,
+            state: initial_state,
             downloaded_bytes: 0,
             uploaded_bytes: 0,
             download_speed: SpeedTracker::new(Duration::from_secs(5)),

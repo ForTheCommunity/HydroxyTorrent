@@ -136,7 +136,9 @@ impl PeerListener {
                         };
                         let peer_ip = Peer::normalize_ip(socket_addr.ip());
                         let peer_port = socket_addr.port();
-                        if peer_port == 0 || !Peer::is_valid_peer_ip(peer_ip) {
+                        if peer_port == 0
+                            || !(peer_ip.is_loopback() || Peer::is_valid_peer_ip(peer_ip))
+                        {
                             continue;
                         }
                         let registry = Arc::clone(&registry);
@@ -163,6 +165,15 @@ impl PeerListener {
                                     registration.session_peer_id,
                                 );
                                 if stream.write_all(&our_handshake.to_bytes()).await.is_err() {
+                                    return;
+                                }
+
+                                // Drop loopback / LAN / Hairpin-NAT self-connections where the
+                                // remote peer_id matches our own session_peer_id. Replying with
+                                // our handshake first lets our outbound dialer detect
+                                // `PeerWireProtocolError::SelfConnection` and blacklist the
+                                // self-endpoint without spawning an inbound worker.
+                                if incoming.peer_id == registration.session_peer_id {
                                     return;
                                 }
 

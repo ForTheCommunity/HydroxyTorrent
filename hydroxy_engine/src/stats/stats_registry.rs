@@ -78,12 +78,21 @@ impl StatsRegistry {
     }
 
     // called by peerworker when handshake completes.
-    pub fn peer_connected(&self, info_hash: &str, ip_addr: IpAddr, port: u16, client_id: String) {
+    pub fn peer_connected(
+        &self,
+        info_hash: &str,
+        ip_addr: IpAddr,
+        port: u16,
+        client_id: String,
+        initial_state: PeerConnectionState,
+    ) {
         if let Some(mut torrent) = self.torrents.get_mut(info_hash) {
             torrent
                 .peers_stats
                 .entry((ip_addr, port))
-                .or_insert_with(|| PeerStats::new(ip_addr, port, client_id));
+                .or_insert_with(|| {
+                    PeerStats::new_with_initial_state(ip_addr, port, client_id, initial_state)
+                });
         }
     }
 
@@ -178,6 +187,18 @@ impl StatsRegistry {
         if let Some(mut torrent) = self.torrents.get_mut(info_hash) {
             if let Some(peer) = torrent.peers_stats.get_mut(&(ip, port)) {
                 peer.state = state;
+            }
+        }
+    }
+
+    /// Transitions any `Choked` P2P peers to `Connected` once the torrent reaches 100% seeding
+    /// (since we no longer request pieces from them and keep connections open for uploading).
+    pub fn promote_choked_peers_for_seeding(&self, info_hash: &str) {
+        if let Some(mut torrent) = self.torrents.get_mut(info_hash) {
+            for peer in torrent.peers_stats.values_mut() {
+                if !peer.is_webseed && peer.state == PeerConnectionState::Choked {
+                    peer.state = PeerConnectionState::Connected;
+                }
             }
         }
     }

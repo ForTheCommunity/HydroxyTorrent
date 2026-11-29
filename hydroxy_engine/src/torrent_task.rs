@@ -347,6 +347,9 @@ impl TorrentTask {
         // Track connected peers to avoid spawning duplicate workers (both IPv4 and IPv6)
         let connected_peers: Arc<Mutex<HashSet<(IpAddr, u16)>>> =
             Arc::new(Mutex::new(HashSet::new()));
+        let connected_peer_ids: Arc<Mutex<HashSet<[u8; 20]>>> =
+            Arc::new(Mutex::new(HashSet::new()));
+        let mut self_endpoints: HashSet<(IpAddr, u16)> = HashSet::new();
         let banned_peers: Arc<Mutex<HashSet<IpAddr>>> = Arc::new(Mutex::new(HashSet::new()));
         let peer_failed_pieces: Arc<Mutex<HashMap<IpAddr, usize>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -614,6 +617,7 @@ impl TorrentTask {
                             self.queue_manager.release_download_slot(&info_hash).await;
                         }
                         self.stats_registry.set_initial_progress(&info_hash_sha1, total_pieces, total_torrent_size);
+                        self.stats_registry.promote_choked_peers_for_seeding(&info_hash_sha1);
                         let current_status = self.stats_registry.snapshot_torrent(&info_hash_sha1).and_then(|s| s.custom_status);
                         if current_status.as_deref() != Some("seeding") {
                             info!(
@@ -714,6 +718,7 @@ impl TorrentTask {
                                                 }
                                                 piece_allocator.lock().await.reset_in_progress();
                                                 connected_peers.lock().await.clear();
+                                                connected_peer_ids.lock().await.clear();
                                                 self.stats_registry.clear_peers(&info_hash_sha1);
 
                                                 slot_rx = self.queue_manager.yield_stalled_slot(info_hash).await;
@@ -747,6 +752,7 @@ impl TorrentTask {
                             }
                             piece_allocator.lock().await.reset_in_progress();
                             connected_peers.lock().await.clear();
+                            connected_peer_ids.lock().await.clear();
                             self.stats_registry.clear_peers(&info_hash_sha1);
                             peer_pool.clear();
                             peer_pool.shrink_to_fit();
@@ -778,6 +784,7 @@ impl TorrentTask {
                             }
                             piece_allocator.lock().await.reset_in_progress();
                             connected_peers.lock().await.clear();
+                            connected_peer_ids.lock().await.clear();
                             self.stats_registry.clear_peers(&info_hash_sha1);
                             self.stats_registry.set_status(&info_hash_sha1, Some("paused".to_string()));
                             let snap = self.stats_registry.snapshot_torrent(&info_hash_sha1);
@@ -891,6 +898,7 @@ impl TorrentTask {
                                     match Self::spawn_worker_if_new(
                                         &mut worker_set,
                                         &connected_peers,
+                                        &connected_peer_ids,
                                         &banned_peers,
                                         &peer_failed_pieces,
                                         peer.clone(),
@@ -981,6 +989,7 @@ impl TorrentTask {
                             webseed_set.shutdown().await;
                             piece_allocator.lock().await.reset_in_progress();
                             connected_peers.lock().await.clear();
+                            connected_peer_ids.lock().await.clear();
                             self.stats_registry.clear_peers(&info_hash_sha1);
                             self.stats_registry.set_status(&info_hash_sha1, Some("checking".to_string()));
 
@@ -1093,6 +1102,7 @@ impl TorrentTask {
                                     match Self::spawn_worker_if_new(
                                         &mut worker_set,
                                         &connected_peers,
+                                        &connected_peer_ids,
                                         &banned_peers,
                                         &peer_failed_pieces,
                                         peer.clone(),
@@ -1289,6 +1299,7 @@ impl TorrentTask {
                         match Self::spawn_worker_if_new(
                             &mut worker_set,
                             &connected_peers,
+                            &connected_peer_ids,
                             &banned_peers,
                             &peer_failed_pieces,
                             peer.clone(),
@@ -1380,6 +1391,7 @@ impl TorrentTask {
                         Self::spawn_inbound_worker(
                             &mut worker_set,
                             &connected_peers,
+                            &connected_peer_ids,
                             &banned_peers,
                             &peer_failed_pieces,
                             inbound,
@@ -1412,8 +1424,12 @@ impl TorrentTask {
                                 break;
                             }
                             let peer_addr = Peer::normalize_ip(peer.ip_addr);
+                            if peer_addr.is_loopback() && peer.port == self.listen_port {
+                                continue;
+                            }
                             let key = (peer_addr, peer.port);
                             if !connected.contains(&key)
+                                && !self_endpoints.contains(&key)
                                 && !failed_peers.contains_key(&key)
                                 && !banned_peers.lock().await.contains(&peer_addr)
                                 && !peer_pool.iter().any(|p| p.ip_addr == peer_addr && p.port == peer.port)
@@ -1432,6 +1448,7 @@ impl TorrentTask {
                             match Self::spawn_worker_if_new(
                                 &mut worker_set,
                                 &connected_peers,
+                                &connected_peer_ids,
                                 &banned_peers,
                                 &peer_failed_pieces,
                                 peer.clone(),
@@ -1472,13 +1489,27 @@ impl TorrentTask {
                             connected_peers.lock().await.remove(&(ip, port));
 
                             if let Err(e) = worker_result {
-                                warn!("Worker {}:{} finished with error: {}", ip, port, e);
-                                if failed_peers.len() >= MAX_FAILED_PEERS_CACHE {
-                                    let now = std::time::Instant::now();
-                                    failed_peers.retain(|_, ts| now.duration_since(*ts) < FAILED_PEER_COOLDOWN);
-                                }
-                                if failed_peers.len() < MAX_FAILED_PEERS_CACHE {
-                                    failed_peers.insert((ip, port), std::time::Instant::now());
+                                if matches!(
+                                    e,
+                                    EngineError::PWPError(
+                                        hydroxy_peer_wire_proto::errors::PeerWireProtocolError::SelfConnection
+                                    )
+                                ) {
+                                    info!(
+                                        "Ignoring self-connection endpoint {}:{} (matching session peer_id)",
+                                        ip, port
+                                    );
+                                    self_endpoints.insert((ip, port));
+                                    peer_pool.retain(|p| !(p.ip_addr == ip && p.port == port));
+                                } else {
+                                    warn!("Worker {}:{} finished with error: {}", ip, port, e);
+                                    if failed_peers.len() >= MAX_FAILED_PEERS_CACHE {
+                                        let now = std::time::Instant::now();
+                                        failed_peers.retain(|_, ts| now.duration_since(*ts) < FAILED_PEER_COOLDOWN);
+                                    }
+                                    if failed_peers.len() < MAX_FAILED_PEERS_CACHE {
+                                        failed_peers.insert((ip, port), std::time::Instant::now());
+                                    }
                                 }
                             }
 
@@ -1488,6 +1519,7 @@ impl TorrentTask {
                                     match Self::spawn_worker_if_new(
                                         &mut worker_set,
                                         &connected_peers,
+                                        &connected_peer_ids,
                                         &banned_peers,
                                         &peer_failed_pieces,
                                         next_peer.clone(),
@@ -1560,6 +1592,7 @@ impl TorrentTask {
                             self.queue_manager.release_download_slot(&info_hash).await;
                         }
                         self.stats_registry.set_initial_progress(&info_hash_sha1, total_pieces, total_torrent_size);
+                        self.stats_registry.promote_choked_peers_for_seeding(&info_hash_sha1);
                         let current_status = self.stats_registry.snapshot_torrent(&info_hash_sha1).and_then(|s| s.custom_status);
                         if current_status.as_deref() != Some("seeding") {
                             info!(
@@ -1768,9 +1801,11 @@ impl TorrentTask {
     }
 
     // Spawn a worker for an inbound connection accepted on our peer listening port.
+    #[allow(clippy::too_many_arguments)]
     async fn spawn_inbound_worker(
         worker_set: &mut JoinSet<(IpAddr, u16, Result<(), EngineError>)>,
         connected_peers: &Arc<Mutex<HashSet<(IpAddr, u16)>>>,
+        connected_peer_ids: &Arc<Mutex<HashSet<[u8; 20]>>>,
         banned_peers: &Arc<Mutex<HashSet<IpAddr>>>,
         peer_failed_pieces: &Arc<Mutex<HashMap<IpAddr, usize>>>,
         inbound: InboundConnection,
@@ -1822,6 +1857,7 @@ impl TorrentTask {
         let supports_dht = inbound.supports_dht;
         let supports_fast = inbound.supports_fast;
         let connected_peers_clone = Arc::clone(connected_peers);
+        let connected_peer_ids_clone = Arc::clone(connected_peer_ids);
         let banned_peers_clone = Arc::clone(banned_peers);
         let peer_failed_pieces_clone = Arc::clone(peer_failed_pieces);
 
@@ -1861,6 +1897,7 @@ impl TorrentTask {
                 is_private,
                 remote_ut_pex_id: None,
                 connected_peers: connected_peers_clone,
+                connected_peer_ids: connected_peer_ids_clone,
                 peer_tx,
                 last_sent_pex_peers: HashSet::new(),
                 active_piece_guard: Arc::new(std::sync::atomic::AtomicU32::new(u32::MAX)),
@@ -1894,9 +1931,11 @@ impl TorrentTask {
 
     // Spawn a worker for a peer only if we don't already have an active
     // connection to that peer (deduplicated by ip:port) and within connection cap.
+    #[allow(clippy::too_many_arguments)]
     async fn spawn_worker_if_new(
         worker_set: &mut JoinSet<(IpAddr, u16, Result<(), EngineError>)>,
         connected_peers: &Arc<Mutex<HashSet<(IpAddr, u16)>>>,
+        connected_peer_ids: &Arc<Mutex<HashSet<[u8; 20]>>>,
         banned_peers: &Arc<Mutex<HashSet<IpAddr>>>,
         peer_failed_pieces: &Arc<Mutex<HashMap<IpAddr, usize>>>,
         peer: Peer,
@@ -1940,6 +1979,7 @@ impl TorrentTask {
         let peer_port = peer.port;
         let have_rx = have_tx.subscribe();
         let connected_peers_clone = Arc::clone(connected_peers);
+        let connected_peer_ids_clone = Arc::clone(connected_peer_ids);
         let banned_peers_clone = Arc::clone(banned_peers);
         let peer_failed_pieces_clone = Arc::clone(peer_failed_pieces);
 
@@ -1979,6 +2019,7 @@ impl TorrentTask {
                 is_private,
                 remote_ut_pex_id: None,
                 connected_peers: connected_peers_clone,
+                connected_peer_ids: connected_peer_ids_clone,
                 peer_tx,
                 last_sent_pex_peers: HashSet::new(),
                 active_piece_guard: Arc::new(std::sync::atomic::AtomicU32::new(u32::MAX)),

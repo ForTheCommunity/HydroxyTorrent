@@ -39,6 +39,25 @@ const REJECTED_PIECE_COOLDOWN: Duration = Duration::from_secs(5);
 const MAX_CHOKED_REJECTED_REQUESTS: u32 = 256;
 const MAX_SUGGESTED_PIECES: usize = 64;
 
+struct PeerIdGuard {
+    connected_peer_ids: Arc<Mutex<HashSet<[u8; 20]>>>,
+    remote_peer_id: [u8; 20],
+}
+
+impl Drop for PeerIdGuard {
+    fn drop(&mut self) {
+        let remote_id = self.remote_peer_id;
+        if let Ok(mut guard) = self.connected_peer_ids.try_lock() {
+            guard.remove(&remote_id);
+        } else {
+            let ids = Arc::clone(&self.connected_peer_ids);
+            tokio::spawn(async move {
+                ids.lock().await.remove(&remote_id);
+            });
+        }
+    }
+}
+
 struct PeerSessionGuard {
     stats_registry: Arc<StatsRegistry>,
     info_hash_sha1: String,
@@ -110,6 +129,7 @@ pub struct PeerWorker {
     pub is_private: bool,
     pub remote_ut_pex_id: Option<u8>,
     pub connected_peers: Arc<Mutex<HashSet<(IpAddr, u16)>>>,
+    pub connected_peer_ids: Arc<Mutex<HashSet<[u8; 20]>>>,
     pub peer_tx: mpsc::Sender<Vec<Peer>>,
     pub last_sent_pex_peers: HashSet<(IpAddr, u16)>,
     pub active_piece_guard: Arc<AtomicU32>,
@@ -180,6 +200,18 @@ impl PeerWorker {
             || (self.supports_fast && self.peer_allowed_fast.contains(&piece_idx))
     }
 
+    async fn idle_connection_state(&self) -> PeerConnectionState {
+        if !self.peer_state.peer_choking {
+            return PeerConnectionState::Connected;
+        }
+        let we_need_pieces = self.piece_allocator.lock().await.has_incomplete_pieces();
+        if we_need_pieces {
+            PeerConnectionState::Choked
+        } else {
+            PeerConnectionState::Connected
+        }
+    }
+
     fn record_sent_request(&mut self, index: u32, begin: u32, length: u32) {
         *self
             .sent_requests
@@ -208,6 +240,27 @@ impl PeerWorker {
         mut tcp_stream: TcpStream,
         remote_peer_id: [u8; 20],
     ) -> Result<(), EngineError> {
+        if remote_peer_id == self.peer_id {
+            return Err(EngineError::PWPError(
+                hydroxy_peer_wire_proto::errors::PeerWireProtocolError::SelfConnection,
+            ));
+        }
+
+        let _peer_id_guard = {
+            let mut peer_ids = self.connected_peer_ids.lock().await;
+            if !peer_ids.insert(remote_peer_id) {
+                info!(
+                    "Duplicate session to same remote peer ({}:{}) — closing redundant socket",
+                    self.ip_addr, self.port
+                );
+                return Ok(());
+            }
+            PeerIdGuard {
+                connected_peer_ids: Arc::clone(&self.connected_peer_ids),
+                remote_peer_id,
+            }
+        };
+
         let info_hash_sha1 = OtherInfos::to_sha1(&self.info_hash);
 
         let (our_bitfield, has_incomplete, completed_count) = {
@@ -303,9 +356,19 @@ impl PeerWorker {
         .map_err(|_| EngineError::Timeout)??;
 
         let client_name = parse_peer_id(&remote_peer_id);
+        let initial_state = if has_incomplete && self.peer_state.peer_choking {
+            PeerConnectionState::Choked
+        } else {
+            PeerConnectionState::Connected
+        };
 
-        self.stats_registry
-            .peer_connected(&info_hash_sha1, self.ip_addr, self.port, client_name);
+        self.stats_registry.peer_connected(
+            &info_hash_sha1,
+            self.ip_addr,
+            self.port,
+            client_name,
+            initial_state,
+        );
 
         // Split TCP stream into dedicated read and write halves.
         // This ensures PeerMessage::read is NEVER cancelled or interrupted mid-message by
@@ -425,6 +488,13 @@ impl PeerWorker {
                         .lock()
                         .await
                         .release_piece(piece_idx as usize);
+                    let next_state = self.idle_connection_state().await;
+                    self.stats_registry.update_peer_state(
+                        info_hash_sha1,
+                        self.ip_addr,
+                        self.port,
+                        next_state,
+                    );
                     let entry = self
                         .failed_pieces
                         .entry(piece_idx)
@@ -501,12 +571,6 @@ impl PeerWorker {
             }
             PeerMessage::Choke => {
                 self.peer_state.peer_choking = true;
-                self.stats_registry.update_peer_state(
-                    &info_hash_sha1,
-                    self.ip_addr,
-                    self.port,
-                    PeerConnectionState::Choked,
-                );
 
                 // BEP 0006: Choke does NOT interrupt Allowed Fast pieces.
                 // Only release the in-progress piece if it cannot be requested while choked.
@@ -527,6 +591,15 @@ impl PeerWorker {
                             self.try_start_downloading(out_tx).await?;
                         }
                     }
+                }
+                if self.current_piece.is_none() {
+                    let next_state = self.idle_connection_state().await;
+                    self.stats_registry.update_peer_state(
+                        &info_hash_sha1,
+                        self.ip_addr,
+                        self.port,
+                        next_state,
+                    );
                 }
             }
             PeerMessage::Unchoke => {
@@ -843,6 +916,15 @@ impl PeerWorker {
                     if self.can_download() {
                         self.try_start_downloading(out_tx).await?;
                     }
+                    if self.current_piece.is_none() {
+                        let next_state = self.idle_connection_state().await;
+                        self.stats_registry.update_peer_state(
+                            &info_hash_sha1,
+                            self.ip_addr,
+                            self.port,
+                            next_state,
+                        );
+                    }
                 }
             }
 
@@ -1006,6 +1088,15 @@ impl PeerWorker {
                     self.pending_requests = 0;
                     self.requested_offset = 0;
                     self.try_start_downloading(out_tx).await?;
+                    if self.current_piece.is_none() {
+                        let next_state = self.idle_connection_state().await;
+                        self.stats_registry.update_peer_state(
+                            &info_hash_sha1,
+                            self.ip_addr,
+                            self.port,
+                            next_state,
+                        );
+                    }
                 } else {
                     // piece incomplete — keep pipeline full
                     if let Some(piece_idx) = self.current_piece {
@@ -1196,8 +1287,8 @@ impl PeerWorker {
         let added: Vec<(IpAddr, u16)> = current_peers
             .iter()
             .filter(|&&(ip, port)| {
-                if ip == self.ip_addr && port == self.port {
-                    return false; // Don't advertise peer to itself
+                if ip.is_loopback() || (ip == self.ip_addr && port == self.port) {
+                    return false; // Don't advertise loopback or peer to itself
                 }
                 !self.last_sent_pex_peers.contains(&(ip, port))
             })
@@ -1465,6 +1556,7 @@ mod tests {
             is_private: false,
             remote_ut_pex_id: None,
             connected_peers: Arc::new(Mutex::new(HashSet::new())),
+            connected_peer_ids: Arc::new(Mutex::new(HashSet::new())),
             peer_tx,
             last_sent_pex_peers: HashSet::new(),
             active_piece_guard: Arc::new(AtomicU32::new(u32::MAX)),
@@ -1645,6 +1737,141 @@ mod tests {
                 .handle_message(PeerMessage::AllowedFast(0), &out_tx, &ih_hex)
                 .await
                 .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_self_connection_duplicate_peer_id_and_choked_state_lifecycle() {
+        use crate::peer_listener::{InboundTorrentRegistry, PeerListener};
+        use hydroxy_peer_wire_proto::errors::PeerWireProtocolError;
+
+        let info_hash = [0xAA; 20];
+        let ih_hex = OtherInfos::to_sha1(&info_hash);
+        let session_peer_id = [0x11; 20];
+
+        // 1. Bind an ephemeral local port via TcpListener to pick a free port, then start PeerListener
+        let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        let inbound_registry = Arc::new(InboundTorrentRegistry::new());
+        let (inbound_tx, mut inbound_rx) = mpsc::channel(8);
+        inbound_registry
+            .register(info_hash, session_peer_id, inbound_tx)
+            .await;
+
+        PeerListener::start(
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            port,
+            Arc::clone(&inbound_registry),
+        )
+        .await
+        .unwrap();
+
+        let stats_reg = Arc::new(StatsRegistry::new());
+        stats_reg.register_torrent(
+            &ih_hex,
+            "self-conn-test",
+            "default",
+            "",
+            4,
+            16_384,
+            4 * 16_384,
+            Vec::new(),
+            Vec::new(),
+        );
+
+        let mut self_worker = make_test_worker(true, 4);
+        self_worker.ip_addr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        self_worker.port = port;
+        self_worker.peer_id = session_peer_id;
+        self_worker.stats_registry = Arc::clone(&stats_reg);
+
+        // Outbound dial to our own PeerListener must fail with SelfConnection,
+        // spawn zero inbound connections, and record zero peers in StatsRegistry!
+        let res = self_worker.start().await;
+        assert!(matches!(
+            res,
+            Err(EngineError::PWPError(PeerWireProtocolError::SelfConnection))
+        ));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(inbound_rx.try_recv().is_err());
+        assert!(stats_reg.snapshot_peers(&ih_hex).is_empty());
+
+        // 1b. Verify duplicate remote_peer_id session rejection & PeerIdGuard cleanup on drop
+        let shared_peer_ids = Arc::new(Mutex::new(HashSet::new()));
+        let remote_id = [0x77; 20];
+        shared_peer_ids.lock().await.insert(remote_id);
+
+        let (dup_listener, dup_addr) = {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let a = l.local_addr().unwrap();
+            (l, a)
+        };
+        let accept_task = tokio::spawn(async move {
+            let (_s, _) = dup_listener.accept().await.unwrap();
+        });
+        let dup_stream = TcpStream::connect(dup_addr).await.unwrap();
+        accept_task.await.unwrap();
+
+        let mut dup_worker = make_test_worker(true, 4);
+        dup_worker.connected_peer_ids = Arc::clone(&shared_peer_ids);
+        dup_worker.stats_registry = Arc::clone(&stats_reg);
+        // Second connection with already-active `remote_id` exits cleanly (`Ok(())`) without registering in StatsRegistry
+        assert!(dup_worker.start_inbound(dup_stream, remote_id).await.is_ok());
+        assert!(stats_reg.snapshot_peers(&ih_hex).is_empty());
+        assert!(shared_peer_ids.lock().await.contains(&remote_id));
+
+        // Dropping PeerIdGuard removes `remote_id` cleanly
+        {
+            let _guard = PeerIdGuard {
+                connected_peer_ids: Arc::clone(&shared_peer_ids),
+                remote_peer_id: remote_id,
+            };
+        }
+        assert!(!shared_peer_ids.lock().await.contains(&remote_id));
+
+        // 2. Verify initial Choked state -> Unchoke -> Connected -> Choke -> Seeding promotion
+        let mut peer_worker = make_test_worker(true, 2);
+        peer_worker.stats_registry = Arc::clone(&stats_reg);
+        let peer_ip = peer_worker.ip_addr;
+        let peer_port = peer_worker.port;
+
+        // Incomplete torrent starts peer as Choked
+        let init_state = peer_worker.idle_connection_state().await;
+        assert_eq!(init_state, PeerConnectionState::Choked);
+        stats_reg.peer_connected(&ih_hex, peer_ip, peer_port, "TestPeer".into(), init_state);
+        assert_eq!(
+            stats_reg.snapshot_peers(&ih_hex)[0].state,
+            PeerConnectionState::Choked
+        );
+
+        // Unchoke transitions peer to Connected when no blocks have arrived yet
+        let (out_tx, _out_rx) = mpsc::channel(64);
+        peer_worker
+            .handle_message(PeerMessage::Unchoke, &out_tx, &ih_hex)
+            .await
+            .unwrap();
+        assert_eq!(
+            stats_reg.snapshot_peers(&ih_hex)[0].state,
+            PeerConnectionState::Connected
+        );
+
+        // Choke transitions peer back to Choked while torrent still has incomplete pieces
+        peer_worker
+            .handle_message(PeerMessage::Choke, &out_tx, &ih_hex)
+            .await
+            .unwrap();
+        assert_eq!(
+            stats_reg.snapshot_peers(&ih_hex)[0].state,
+            PeerConnectionState::Choked
+        );
+
+        // Promoting on 100% seeding transitions Choked peers to Connected
+        stats_reg.promote_choked_peers_for_seeding(&ih_hex);
+        assert_eq!(
+            stats_reg.snapshot_peers(&ih_hex)[0].state,
+            PeerConnectionState::Connected
         );
     }
 }

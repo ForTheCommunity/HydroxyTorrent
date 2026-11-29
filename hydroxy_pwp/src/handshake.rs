@@ -113,6 +113,10 @@ impl Handshake {
             return Err(PeerWireProtocolError::HandshakeFailed);
         }
 
+        if incomming_handshake.peer_id == self.peer_id {
+            return Err(PeerWireProtocolError::SelfConnection);
+        }
+
         Ok(incomming_handshake)
     }
 }
@@ -148,5 +152,29 @@ mod tests {
         let legacy = Handshake::from_bytes(&legacy_wire).unwrap();
         assert!(!legacy.supports_fast());
         assert!(legacy.supports_dht());
+    }
+
+    #[tokio::test]
+    async fn test_do_handshake_rejects_self_connection() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let info_hash = [0x42; 20];
+        let same_peer_id = [0x99; 20];
+
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 68];
+            stream.read_exact(&mut buf).await.unwrap();
+            let reply = Handshake::new(info_hash, same_peer_id);
+            stream.write_all(&reply.to_bytes()).await.unwrap();
+        });
+
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        let res = Handshake::new(info_hash, same_peer_id)
+            .do_handshake(&mut client)
+            .await;
+
+        assert!(matches!(res, Err(PeerWireProtocolError::SelfConnection)));
+        server.await.unwrap();
     }
 }

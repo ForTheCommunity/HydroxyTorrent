@@ -651,7 +651,7 @@ fn draw_trackers_tab(
                 p.text_secondary
             };
 
-            let url_style = if tr.url == "[DHT]" || tr.url == "[LSD]" {
+            let url_style = if tr.url == "[DHT]" || tr.url == "[LSD]" || tr.url == "[LPD]" {
                 Style::default()
                     .fg(p.accent_purple)
                     .add_modifier(Modifier::BOLD)

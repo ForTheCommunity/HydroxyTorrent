@@ -91,10 +91,12 @@ class _TorrentTrackersTabState extends State<TorrentTrackersTab> {
     });
   }
 
+  static bool _isLocalDiscovery(String url) => url == '[LSD]' || url == '[LPD]';
+  static bool _isDiscovery(String url) => url == '[DHT]' || _isLocalDiscovery(url);
+
   List<TrackerStatsSnapshot> _getSortedTrackers(List<TrackerStatsSnapshot> list) {
-    bool isDiscovery(String url) => url == '[DHT]' || url == '[LSD]';
-    final pinnedTrackers = list.where((t) => isDiscovery(t.url)).toList();
-    final otherTrackers = list.where((t) => !isDiscovery(t.url)).toList();
+    final pinnedTrackers = list.where((t) => _isDiscovery(t.url)).toList();
+    final otherTrackers = list.where((t) => !_isDiscovery(t.url)).toList();
 
     if (_sortColumnIndex == null) {
       return [...pinnedTrackers, ...otherTrackers];
@@ -314,9 +316,9 @@ class _TorrentTrackersTabState extends State<TorrentTrackersTab> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  if (tracker.url == '[DHT]' || tracker.url == '[LSD]') ...[
+                                  if (_isDiscovery(tracker.url)) ...[
                                     Icon(
-                                      tracker.url == '[LSD]'
+                                      _isLocalDiscovery(tracker.url)
                                           ? Icons.wifi_tethering
                                           : Icons.hub_outlined,
                                       size: 13,
@@ -326,7 +328,7 @@ class _TorrentTrackersTabState extends State<TorrentTrackersTab> {
                                   ],
                                   Text(
                                     tracker.url,
-                                    style: (tracker.url == '[DHT]' || tracker.url == '[LSD]')
+                                    style: _isDiscovery(tracker.url)
                                         ? TextStyle(
                                             color: colors.accentPurpleColor,
                                             fontSize: 11,
@@ -441,11 +443,11 @@ class _TorrentTrackersTabState extends State<TorrentTrackersTab> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (tracker.url == '[DHT]' || tracker.url == '[LSD]') ...[
+                    if (_isDiscovery(tracker.url)) ...[
                       Padding(
                         padding: const EdgeInsets.only(right: 6, top: 1),
                         child: Icon(
-                          tracker.url == '[LSD]'
+                          _isLocalDiscovery(tracker.url)
                               ? Icons.wifi_tethering
                               : Icons.hub_outlined,
                           size: 14,
@@ -457,7 +459,7 @@ class _TorrentTrackersTabState extends State<TorrentTrackersTab> {
                       child: Text(
                         tracker.url,
                         style: TextStyle(
-                          color: (tracker.url == '[DHT]' || tracker.url == '[LSD]')
+                          color: _isDiscovery(tracker.url)
                               ? colors.accentPurpleColor
                               : colors.tablePrimaryTextColor,
                           fontSize: 12,

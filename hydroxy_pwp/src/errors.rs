@@ -6,6 +6,8 @@ pub enum PeerWireProtocolError {
     NetIOError(String),
     #[error("Failed to do Handshake")]
     HandshakeFailed,
+    #[error("Self-connection rejected (matching peer_id)")]
+    SelfConnection,
     #[error("Invalid Handshake Protocol Length, Expected:{0}, Got:{1}")]
     InvalidProtocolLength(u8, u8),
     #[error("Invalid Handshake Bytes, {0}")]

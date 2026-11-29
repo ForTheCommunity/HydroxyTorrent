@@ -416,6 +416,12 @@ impl WebSeedWorker {
                     if self.piece_allocator.lock().await.all_complete() {
                         break;
                     }
+                    self.stats_registry.update_peer_state(
+                        &info_hash_sha1,
+                        resolved_ip,
+                        display_port,
+                        PeerConnectionState::Connected,
+                    );
                     // Remaining pieces are currently in-progress on other workers; wait briefly
                     excluded_pieces.clear();
                     tokio::time::sleep(Duration::from_millis(500)).await;
