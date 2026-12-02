@@ -1,0 +1,119 @@
+import 'package:flutter/foundation.dart';
+import 'package:hydroxy_cui/models/models.dart';
+
+enum BackendConnectionState {
+  connecting,
+  connected,
+  disconnected,
+}
+
+/// Abstract backend interface decoupling Hydroxy UI widgets and blocs from
+/// the underlying transport (HTTP REST for `hydroxy_rc`, Rust FFI for `hydroxide`).
+abstract class HydroxyBackend {
+  /// Display name shown in the top bar / app bar.
+  String get appTitle => 'HydroxyTorrent';
+
+  /// Subtitle shown in the mobile navigation drawer header.
+  String get appSubtitle => 'BitTorrent Client';
+
+  /// Label prefix for process memory usage (e.g. 'Daemon' vs 'App').
+  String get processMemoryLabel => 'App';
+
+  /// Whether this client uses remote session authentication (shows Logout button).
+  bool get supportsLogout => false;
+
+  /// Whether this client supports adding `.torrent` files directly through the UI.
+  bool get supportsAddTorrent => false;
+
+  /// Whether this client can open a native OS file picker dialog for `.torrent` files.
+  bool get supportsNativeFilePicker => false;
+
+  /// Opens a native `.torrent` file picker and returns the selected path, or null if cancelled.
+  Future<String?> pickTorrentFilePath() async => null;
+
+  /// Custom label for the shutdown / quit button.
+  String get shutdownLabel => 'Shutdown';
+
+  /// Title for the shutdown / quit confirmation dialog.
+  String get shutdownDialogTitle => 'Shutdown Daemon';
+
+  /// Body text for the shutdown / quit confirmation dialog.
+  String get shutdownDialogMessage =>
+      'Are you sure you want to shut down the HydroxyTorrent daemon?\n\n'
+      'All active torrent downloads, seeding, and connections will be terminated.';
+
+  /// Whether the backend is ready to accept queries (e.g. authenticated or engine initialized).
+  bool get isReady;
+
+  /// Live connection/engine state notifier used by status bars.
+  ValueListenable<BackendConnectionState> get connectionStateNotifier;
+
+  // ---------------------------------------------------------------------------
+  // Queries
+  // ---------------------------------------------------------------------------
+
+  Future<List<TorrentStructure>> getTorrents();
+
+  Future<List<StorageTargetModel>> getStorages();
+
+  Future<TorrentDetailApiItem> getTorrentDetail({required String infoHash});
+
+  Future<SystemStatsModel> getSystemStats();
+
+  Future<String> getMajorLogs();
+
+  Future<List<String>> getMinorLogs({required String subId});
+
+  Future<void> unsubscribeMinorLogs({required String subId});
+
+  // ---------------------------------------------------------------------------
+  // Torrent Actions
+  // ---------------------------------------------------------------------------
+
+  Future<bool> pauseTorrent({required String infoHash});
+
+  Future<bool> resumeTorrent({required String infoHash});
+
+  Future<bool> recheckTorrent({required String infoHash});
+
+  Future<bool> reannounceTorrent({required String infoHash});
+
+  Future<bool> setSequentialDownload({
+    required String infoHash,
+    required bool sequential,
+  });
+
+  Future<bool> removeTorrent({
+    required String infoHash,
+    bool deleteFiles = false,
+  });
+
+  /// Adds a `.torrent` file from raw bytes into the specified storage & category.
+  Future<String?> addTorrentBytes({
+    required String fileName,
+    required Uint8List bytes,
+    String storage = 'default',
+    String category = 'General',
+  }) async {
+    return 'Adding torrents is not supported by this backend.';
+  }
+
+  /// Adds a `.torrent` file from a local filesystem path into the specified storage & category.
+  Future<String?> addTorrentFile({
+    required String filePath,
+    String storage = 'default',
+    String category = 'General',
+  }) async {
+    return 'Adding torrents is not supported by this backend.';
+  }
+
+  // ---------------------------------------------------------------------------
+  // Lifecycle / Session Actions
+  // ---------------------------------------------------------------------------
+
+  Future<void> logout() async {}
+
+  Future<bool> shutdown();
+
+  String formatError(Object error) => error.toString();
+}

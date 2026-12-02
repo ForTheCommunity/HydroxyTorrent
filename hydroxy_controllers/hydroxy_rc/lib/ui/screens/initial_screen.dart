@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:hydroxy_rc/configs/extensions.dart';
+import 'package:hydroxy_cui/hydroxy_cui.dart';
 import 'package:hydroxy_rc/session/session_storage.dart';
 import 'package:hydroxy_rc/network/api.dart';
 import 'package:hydroxy_rc/routes/routes_name.dart';

@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:hydroxy_rc/routes/routes_name.dart';
 import 'package:hydroxy_rc/ui/screens/initial_screen.dart';
-import 'package:hydroxy_rc/ui/screens/main_screen.dart';
-
-import 'routes_name.dart';
+import 'package:hydroxy_cui/hydroxy_cui.dart';
 
 class Routes {
   static Route<dynamic> generateRoute(RouteSettings settings) {
@@ -14,7 +13,23 @@ class Routes {
         );
 
       case RoutesName.mainScreen:
-        return MaterialPageRoute(builder: (context) => const MainScreen());
+        return MaterialPageRoute(
+          builder: (context) => MainScreen(
+            onLoggedOut: () {
+              Navigator.of(context).pushNamedAndRemoveUntil(
+                RoutesName.initialScreen,
+                (route) => false,
+              );
+            },
+            onShutDown: (message) {
+              Navigator.of(context).pushNamedAndRemoveUntil(
+                RoutesName.initialScreen,
+                (route) => false,
+                arguments: message,
+              );
+            },
+          ),
+        );
 
       default:
         return MaterialPageRoute(

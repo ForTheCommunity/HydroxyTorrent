@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:hydroxy_rc/configs/extensions.dart';
+import 'package:hydroxy_cui/hydroxy_cui.dart';
 import 'package:hydroxy_rc/configs/web_provider.dart';
 import 'package:hydroxy_rc/network/api.dart';
 import 'package:hydroxy_rc/routes/routes_name.dart';

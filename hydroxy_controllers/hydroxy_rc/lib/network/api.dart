@@ -2,12 +2,107 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hydroxy_rc/session/session_storage.dart';
 import 'package:hydroxy_rc/configs/web_provider.dart';
-import 'package:hydroxy_rc/network/models.dart';
+import 'package:hydroxy_cui/hydroxy_cui.dart';
 
-enum DaemonConnectionState {
-  connecting,
-  connected,
-  disconnected,
+typedef DaemonConnectionState = BackendConnectionState;
+
+class HttpDaemonBackend extends HydroxyBackend {
+  @override
+  String get appTitle => 'HydroxyTorrent';
+
+  @override
+  String get appSubtitle => 'Remote Client';
+
+  @override
+  String get processMemoryLabel => 'Daemon';
+
+  @override
+  bool get supportsLogout => true;
+
+  @override
+  String get shutdownLabel => 'Shutdown';
+
+  @override
+  String get shutdownDialogTitle => 'Shutdown Daemon';
+
+  @override
+  String get shutdownDialogMessage =>
+      'Are you sure you want to shut down the HydroxyTorrent daemon?\n\n'
+      'All active torrent downloads, seeding, and connections will be terminated.';
+
+  @override
+  bool get isReady => ApiClient.instance.isAuthenticated;
+
+  @override
+  ValueListenable<BackendConnectionState> get connectionStateNotifier =>
+      ApiClient.instance.connectionStateNotifier;
+
+  @override
+  Future<List<TorrentStructure>> getTorrents() async {
+    final data = await _getTorrentsHttp();
+    ApiClient.instance.markConnected();
+    return data;
+  }
+
+  @override
+  Future<List<StorageTargetModel>> getStorages() => _getStoragesHttp();
+
+  @override
+  Future<TorrentDetailApiItem> getTorrentDetail({required String infoHash}) =>
+      _getTorrentDetailHttp(infoHash: infoHash);
+
+  @override
+  Future<SystemStatsModel> getSystemStats() => _getSystemStatsHttp();
+
+  @override
+  Future<String> getMajorLogs() => getDaemonLogs();
+
+  @override
+  Future<List<String>> getMinorLogs({required String subId}) =>
+      _getMinorLogsHttp(subId: subId);
+
+  @override
+  Future<void> unsubscribeMinorLogs({required String subId}) =>
+      _unsubscribeMinorLogsHttp(subId: subId);
+
+  @override
+  Future<bool> pauseTorrent({required String infoHash}) =>
+      _pauseTorrentHttp(infoHash: infoHash);
+
+  @override
+  Future<bool> resumeTorrent({required String infoHash}) =>
+      _resumeTorrentHttp(infoHash: infoHash);
+
+  @override
+  Future<bool> recheckTorrent({required String infoHash}) =>
+      _recheckTorrentHttp(infoHash: infoHash);
+
+  @override
+  Future<bool> reannounceTorrent({required String infoHash}) =>
+      _reannounceTorrentHttp(infoHash: infoHash);
+
+  @override
+  Future<bool> setSequentialDownload({
+    required String infoHash,
+    required bool sequential,
+  }) =>
+      _setSequentialDownloadHttp(infoHash: infoHash, sequential: sequential);
+
+  @override
+  Future<bool> removeTorrent({
+    required String infoHash,
+    bool deleteFiles = false,
+  }) =>
+      _removeTorrentHttp(infoHash: infoHash, deleteFiles: deleteFiles);
+
+  @override
+  Future<void> logout() => ApiClient.instance.logout();
+
+  @override
+  Future<bool> shutdown() => shutdownDaemon();
+
+  @override
+  String formatError(Object error) => formatConnectionError(error);
 }
 
 class ApiClient {
@@ -211,7 +306,7 @@ class ApiClient {
   }
 }
 
-Future<List<TorrentStructure>> getTorrents({
+Future<List<TorrentStructure>> _getTorrentsHttp({
   String? serverHostUrl,
 }) async {
   final client = ApiClient.instance;
@@ -229,7 +324,7 @@ Future<List<TorrentStructure>> getTorrents({
       .toList();
 }
 
-Future<List<StorageTargetModel>> getStorages({
+Future<List<StorageTargetModel>> _getStoragesHttp({
   String? serverHostUrl,
 }) async {
   final client = ApiClient.instance;
@@ -251,7 +346,7 @@ Future<List<StorageTargetModel>> getStorages({
   }
 }
 
-Future<TorrentDetailApiItem> getTorrentDetail({
+Future<TorrentDetailApiItem> _getTorrentDetailHttp({
   required String infoHash,
   String? serverHostUrl,
 }) async {
@@ -281,7 +376,7 @@ Future<String> getDaemonLogs({String? serverHostUrl}) async {
   return response.data?.toString() ?? '';
 }
 
-Future<List<String>> getMinorLogs({
+Future<List<String>> _getMinorLogsHttp({
   required String subId,
   String? serverHostUrl,
 }) async {
@@ -305,7 +400,7 @@ Future<List<String>> getMinorLogs({
   return const [];
 }
 
-Future<void> unsubscribeMinorLogs({
+Future<void> _unsubscribeMinorLogsHttp({
   required String subId,
   String? serverHostUrl,
 }) async {
@@ -344,7 +439,7 @@ Future<bool> shutdownDaemon({String? serverHostUrl}) async {
   }
 }
 
-Future<SystemStatsModel> getSystemStats({String? serverHostUrl}) async {
+Future<SystemStatsModel> _getSystemStatsHttp({String? serverHostUrl}) async {
   final client = ApiClient.instance;
   if (serverHostUrl != null &&
       serverHostUrl.trim().isNotEmpty &&
@@ -367,7 +462,7 @@ Future<SystemStatsModel> getSystemStats({String? serverHostUrl}) async {
   throw Exception('Invalid system stats response');
 }
 
-Future<bool> pauseTorrent({
+Future<bool> _pauseTorrentHttp({
   required String infoHash,
   String? serverHostUrl,
 }) async {
@@ -386,7 +481,7 @@ Future<bool> pauseTorrent({
   }
 }
 
-Future<bool> resumeTorrent({
+Future<bool> _resumeTorrentHttp({
   required String infoHash,
   String? serverHostUrl,
 }) async {
@@ -405,7 +500,7 @@ Future<bool> resumeTorrent({
   }
 }
 
-Future<bool> recheckTorrent({
+Future<bool> _recheckTorrentHttp({
   required String infoHash,
   String? serverHostUrl,
 }) async {
@@ -424,7 +519,7 @@ Future<bool> recheckTorrent({
   }
 }
 
-Future<bool> reannounceTorrent({
+Future<bool> _reannounceTorrentHttp({
   required String infoHash,
   String? serverHostUrl,
 }) async {
@@ -443,7 +538,7 @@ Future<bool> reannounceTorrent({
   }
 }
 
-Future<bool> setSequentialDownload({
+Future<bool> _setSequentialDownloadHttp({
   required String infoHash,
   required bool sequential,
   String? serverHostUrl,
@@ -467,7 +562,7 @@ Future<bool> setSequentialDownload({
   }
 }
 
-Future<bool> removeTorrent({
+Future<bool> _removeTorrentHttp({
   required String infoHash,
   bool deleteFiles = false,
   String? serverHostUrl,
