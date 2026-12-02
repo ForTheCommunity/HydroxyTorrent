@@ -1,7 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
-    "hydroxy_clients/*",
+    "hydroxy_clients/hydroxy_daemon",
+    "hydroxy_clients/hydroxide/rust",
     "hydroxy_controllers/hydroxy_rc_tui",
     "hydroxy_core/*",
 ]
