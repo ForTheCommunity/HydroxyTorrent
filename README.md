@@ -8,6 +8,7 @@
 ## Table of Contents
 
 - [Disclaimer](#disclaimer)
+- [Project Folder Structure](#project-structure)
 - [BEP (BitTorrent Enhancement Proposal) Support](#bep-bittorrent-enhancement-proposal-support)
   - [Implemented BEPs](#implemented-beps)
   - [Not Implemented / Planned (TODO) BEPs](#not-implemented--planned-todo-beps)
@@ -19,7 +20,7 @@
 
 > **⚠️ Warning: This software is under active development.**
 >
-> HydroxyTorrent is created for educational and experimental purposes. Components are actively being refined. Do not rely on this client as your sole daily driver for mission-critical transfers.
+> HydroxyTorrent is not stable yet. Components are actively being refined.
 
 ---
 
@@ -60,6 +61,30 @@ The following BEPs are planned or currently in research for future releases:
 | **[BEP 0055](https://www.bittorrent.org/beps/bep_0055.html)** | Holepunching Extension |
 
 ---
+
+
+---
+
+## Project Structure
+
+```text
+HydroxyTorrent
+├── hydroxy_core            # BitTorrent Protocol Implementation
+│
+├── hydroxy_clients         # Hydroxy Torrent Clients
+│   ├── hydroxy_daemon      # Headless background daemon for linux(servers).
+│   └── hydroxide           # Standalone GUI client (Android, Windows & Linux)
+│
+├── hydroxy_controllers     # Remote Controllers for controlling Hydroxy Torrent Instance.
+│   ├── hydroxy_rc          # Remote Web-UI & GUI Controllers for Android, Windows & Linux. 
+│   └── hydroxy_rc_tui      # TUI remote controller
+│
+└── hydroxy_cui              # Common Flutter UI package used by both `Hydroxy Torrent (GUI)` & `Hydroxy Remote Controllers (GUI)`
+```
+
+---
+
+
 
 ## License
 
