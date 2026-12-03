@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+hydroxy_storage_io = { path = "../hydroxy_storage_io" }
+
 # third party dependencies
 serde = { version = "1.0.228", features = ["derive"] }
 toml = "0.9.11"

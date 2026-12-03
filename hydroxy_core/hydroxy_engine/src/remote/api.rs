@@ -12,6 +12,7 @@ use axum::{
 };
 
 use hydroxy_config::{HydroxyConfig, RemoteConfig};
+use hydroxy_storage_io::android_saf;
 
 use crate::{
     control::{TorrentCommand, TorrentControlRegistry},
@@ -526,6 +527,58 @@ pub struct RemoveTorrentPayload {
 }
 
 pub async fn remove_dottorrent_from_dir(dir: &std::path::Path, target_info_hash: &str) {
+    if android_saf::is_saf_path_ref(dir) {
+        let dir_str = dir.to_string_lossy().to_string();
+        let saf_entries =
+            match tokio::task::spawn_blocking(move || android_saf::saf_list_dir(&dir_str)).await {
+                Ok(Ok(e)) => e,
+                _ => return,
+            };
+
+        let base_str = dir.to_string_lossy();
+        for entry in saf_entries {
+            let child_str = android_saf::join_saf_path(&base_str, &entry.name);
+            let child_path = std::path::PathBuf::from(&child_str);
+            if entry.is_dir {
+                Box::pin(remove_dottorrent_from_dir(&child_path, target_info_hash)).await;
+            } else if child_path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .map(|ext| ext.eq_ignore_ascii_case("torrent"))
+                .unwrap_or(false)
+            {
+                let name_matches = entry
+                    .name
+                    .to_ascii_lowercase()
+                    .contains(&target_info_hash.to_ascii_lowercase());
+                let mut content_matches = false;
+                let read_path = child_str.clone();
+                if let Ok(Ok(data)) =
+                    tokio::task::spawn_blocking(move || android_saf::saf_read_bytes(&read_path))
+                        .await
+                {
+                    if let Ok(info) =
+                        hydroxy_utils::torrent_info::TorrentInfo::parse_torrent_file(data)
+                    {
+                        let ih = hydroxy_utils::torrent_info::OtherInfos::to_sha1(
+                            &info.other_infos.info_hash,
+                        );
+                        if ih.eq_ignore_ascii_case(target_info_hash) {
+                            content_matches = true;
+                        }
+                    }
+                }
+                if name_matches || content_matches {
+                    tracing::info!("Removing SAF dottorrent file: {}", child_str);
+                    let del_path = child_str.clone();
+                    let _ = tokio::task::spawn_blocking(move || android_saf::saf_delete(&del_path))
+                        .await;
+                }
+            }
+        }
+        return;
+    }
+
     if !dir.exists() {
         return;
     }
@@ -579,7 +632,16 @@ pub async fn remove_state_file(state_dir: &std::path::Path, info_hash: &str) {
         state_dir.join(format!("{}.hot_state", info_hash.to_ascii_uppercase())),
     ];
     for p in &variations {
-        if p.exists() {
+        if android_saf::is_saf_path_ref(p) {
+            let del = p.to_string_lossy().to_string();
+            let _ = tokio::task::spawn_blocking(move || {
+                if android_saf::saf_exists(&del) {
+                    tracing::info!("Removing SAF state file: {}", del);
+                    let _ = android_saf::saf_delete(&del);
+                }
+            })
+            .await;
+        } else if p.exists() {
             tracing::info!("Removing state file: {:?}", p);
             let _ = tokio::fs::remove_file(p).await;
         }
@@ -594,10 +656,18 @@ pub async fn remove_downloaded_content(
 ) {
     // If individual file paths were recorded, delete them
     for fp in file_paths {
-        let p = std::path::Path::new(fp);
-        if p.exists() && p.is_file() {
-            tracing::info!("Removing downloaded file: {:?}", p);
-            let _ = tokio::fs::remove_file(p).await;
+        if android_saf::is_saf_path(fp) {
+            let del = fp.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = android_saf::saf_delete(&del);
+            })
+            .await;
+        } else {
+            let p = std::path::Path::new(fp);
+            if p.exists() && p.is_file() {
+                tracing::info!("Removing downloaded file: {:?}", p);
+                let _ = tokio::fs::remove_file(p).await;
+            }
         }
     }
 
@@ -609,7 +679,13 @@ pub async fn remove_downloaded_content(
             download_dir.join(category)
         };
         let content_path = root_dir.join(name);
-        if content_path.exists() {
+        if android_saf::is_saf_path_ref(&content_path) {
+            let del = content_path.to_string_lossy().to_string();
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = android_saf::saf_delete(&del);
+            })
+            .await;
+        } else if content_path.exists() {
             if content_path.is_dir() {
                 tracing::info!("Removing downloaded directory: {:?}", content_path);
                 let _ = tokio::fs::remove_dir_all(&content_path).await;
@@ -621,7 +697,13 @@ pub async fn remove_downloaded_content(
 
         // Also check directly under download_dir in case category was not set or changed
         let direct_path = download_dir.join(name);
-        if direct_path.exists() {
+        if android_saf::is_saf_path_ref(&direct_path) {
+            let del = direct_path.to_string_lossy().to_string();
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = android_saf::saf_delete(&del);
+            })
+            .await;
+        } else if direct_path.exists() {
             if direct_path.is_dir() {
                 tracing::info!("Removing downloaded directory: {:?}", direct_path);
                 let _ = tokio::fs::remove_dir_all(&direct_path).await;

@@ -1,11 +1,21 @@
-use directories::ProjectDirs;
+use directories::{ProjectDirs, UserDirs};
+use hydroxy_storage_io::android_saf;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fs::{self};
 use std::net::IpAddr;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use tracing::info;
 
 use crate::errors::ConfigError;
+
+#[derive(Debug, Clone)]
+struct AppPathsOverride {
+    config_dir: PathBuf,
+    data_dir: PathBuf,
+}
+
+static APP_PATHS_OVERRIDE: OnceLock<AppPathsOverride> = OnceLock::new();
 
 pub mod auth;
 pub mod errors;
@@ -195,6 +205,38 @@ pub fn secure_file_permissions(path: &std::path::Path) {
 #[cfg(not(unix))]
 pub fn secure_file_permissions(_path: &std::path::Path) {}
 
+fn path_exists_compat(path: &std::path::Path) -> bool {
+    if android_saf::is_saf_path_ref(path) {
+        android_saf::saf_exists(&path.to_string_lossy())
+    } else {
+        path.exists()
+    }
+}
+
+fn create_dir_all_compat(path: &std::path::Path) -> std::io::Result<()> {
+    if android_saf::is_saf_path_ref(path) {
+        android_saf::saf_mkdirs(&path.to_string_lossy())
+    } else {
+        fs::create_dir_all(path)
+    }
+}
+
+fn read_to_string_compat(path: &std::path::Path) -> std::io::Result<String> {
+    if android_saf::is_saf_path_ref(path) {
+        android_saf::saf_read_to_string(&path.to_string_lossy())
+    } else {
+        fs::read_to_string(path)
+    }
+}
+
+fn write_bytes_compat(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    if android_saf::is_saf_path_ref(path) {
+        android_saf::saf_write_bytes(&path.to_string_lossy(), data)
+    } else {
+        fs::write(path, data)
+    }
+}
+
 impl HydroxyConfig {
     fn default() -> &'static str {
         let default_config_str = include_str!("../hydroxy_config.toml");
@@ -204,8 +246,8 @@ impl HydroxyConfig {
     pub fn init() -> Result<Self, ConfigError> {
         let config_dir = Self::config_dir()?;
 
-        if !config_dir.exists() {
-            fs::create_dir_all(&config_dir).map_err(|e| {
+        if !path_exists_compat(&config_dir) {
+            create_dir_all_compat(&config_dir).map_err(|e| {
                 ConfigError::Error(format!("Failed to create config directory: {}", e))
             })?;
         }
@@ -213,7 +255,7 @@ impl HydroxyConfig {
         let config_file_name = "hydroxy_config.toml";
         let config_file = config_dir.join(config_file_name);
 
-        if !config_file.exists() {
+        if !path_exists_compat(&config_file) {
             // First start: generate default username and a secure random password (qBittorrent style)
             let default_username = "admin".to_string();
             let plain_password = auth::generate_random_password(16);
@@ -225,9 +267,11 @@ impl HydroxyConfig {
                 &hashed_password,
             );
 
-            fs::write(&config_file, &initial_toml)
+            write_bytes_compat(&config_file, initial_toml.as_bytes())
                 .map_err(|e| ConfigError::Error(e.to_string()))?;
-            secure_file_permissions(&config_file);
+            if !android_saf::is_saf_path_ref(&config_file) {
+                secure_file_permissions(&config_file);
+            }
 
             let mut config: HydroxyConfig =
                 toml::from_str(&initial_toml).map_err(|e| ConfigError::Error(e.to_string()))?;
@@ -240,7 +284,7 @@ impl HydroxyConfig {
         }
 
         let config_str =
-            fs::read_to_string(&config_file).map_err(|e| ConfigError::Error(e.to_string()))?;
+            read_to_string_compat(&config_file).map_err(|e| ConfigError::Error(e.to_string()))?;
 
         let mut config: HydroxyConfig =
             toml::from_str(&config_str).map_err(|e| ConfigError::Error(e.to_string()))?;
@@ -280,8 +324,10 @@ impl HydroxyConfig {
                 &config.remote_config.username,
                 &config.remote_config.password,
             );
-            let _ = fs::write(&config_file, updated_toml);
-            secure_file_permissions(&config_file);
+            let _ = write_bytes_compat(&config_file, updated_toml.as_bytes());
+            if !android_saf::is_saf_path_ref(&config_file) {
+                secure_file_permissions(&config_file);
+            }
         }
 
         config.newly_generated_credentials = newly_generated;
@@ -321,11 +367,167 @@ impl HydroxyConfig {
         Ok(data_dir.join("state").to_path_buf())
     }
 
+    pub fn set_app_dirs(config_dir: PathBuf, data_dir: PathBuf) {
+        let _ = APP_PATHS_OVERRIDE.set(AppPathsOverride {
+            config_dir,
+            data_dir,
+        });
+    }
+
+    /// Configures `HydroxyConfig` to use an isolated profile directory for the standalone
+    /// client (falling back to `fallback_root_dir` on mobile platforms like Android/iOS).
+    pub fn configure_standalone_profile(
+        fallback_root_dir: Option<PathBuf>,
+    ) -> Result<(), ConfigError> {
+        if APP_PATHS_OVERRIDE.get().is_some() {
+            return Ok(());
+        }
+
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            if let Some(root) = fallback_root_dir {
+                Self::set_app_dirs(root.join("config"), root);
+                return Ok(());
+            }
+        }
+
+        if let Some(proj) = ProjectDirs::from("org", "forthecommunity", "hydroxide") {
+            Self::set_app_dirs(
+                proj.config_dir().to_path_buf(),
+                proj.data_dir().to_path_buf(),
+            );
+            return Ok(());
+        }
+
+        if let Some(root) = fallback_root_dir {
+            Self::set_app_dirs(root.join("config"), root.join("data"));
+            return Ok(());
+        }
+
+        Err(ConfigError::Error(
+            "Unable to resolve application directories for Hydroxide.".into(),
+        ))
+    }
+
+    /// Initializes configuration for the standalone client, generating
+    /// cross-platform default paths and non-conflicting ports on first run.
+    pub fn init_standalone(
+        fallback_root_dir: Option<PathBuf>,
+        default_download_dir: Option<PathBuf>,
+    ) -> Result<Self, ConfigError> {
+        Self::configure_standalone_profile(fallback_root_dir)?;
+
+        let config_dir = Self::config_dir()?;
+        if !path_exists_compat(&config_dir) {
+            create_dir_all_compat(&config_dir).map_err(|e| {
+                ConfigError::Error(format!("Failed to create config directory: {}", e))
+            })?;
+        }
+
+        let config_file = config_dir.join("hydroxy_config.toml");
+        if !path_exists_compat(&config_file) {
+            let data_dir = Self::data_dir()?;
+            let watch_dir = data_dir.join("dottorrents");
+            let download_dir = default_download_dir
+                .clone()
+                .or_else(|| {
+                    UserDirs::new().and_then(|u| u.download_dir().map(|d| d.join("Hydroxide")))
+                })
+                .unwrap_or_else(|| data_dir.join("downloads"));
+
+            let _ = create_dir_all_compat(&watch_dir.join("General"));
+            let _ = create_dir_all_compat(&download_dir);
+
+            #[cfg(target_os = "android")]
+            {
+                // Keep internal metadata folders hidden from Android's media gallery scanner
+                for hidden_dir in [
+                    &config_dir,
+                    &watch_dir,
+                    &data_dir.join("state"),
+                    &data_dir.join("logs"),
+                ] {
+                    let _ = create_dir_all_compat(hidden_dir);
+                    let _ = write_bytes_compat(&hidden_dir.join(".nomedia"), b"");
+                }
+            }
+
+            let default_username = "admin".to_string();
+            let plain_password = auth::generate_random_password(16);
+            let hashed_password = auth::hash_password(&plain_password);
+
+            let initial_cfg = HydroxyConfig {
+                network_config: NetworkConfig {
+                    listen_address: "0.0.0.0".parse().unwrap(),
+                    listen_port: 10999,
+                    dht_enabled: true,
+                    dht_port: 10999,
+                    dht_bootstrap_routers: Vec::new(),
+                    lpd_enabled: true,
+                },
+                limitations: Limitations::default(),
+                storage_config: vec![StorageConfig {
+                    name: "default".to_string(),
+                    watch_directory: watch_dir.to_string_lossy().to_string(),
+                    download_directory: download_dir.to_string_lossy().to_string(),
+                    temp_directory: None,
+                    reflection: false,
+                    watch_directory_max_depth: 3,
+                    max_active_downloads: None,
+                }],
+                remote_config: RemoteConfig {
+                    rpc_enabled: false,
+                    web_ui_enabled: false,
+                    listen_address: "127.0.0.1".parse().unwrap(),
+                    listen_port: 10001,
+                    username: default_username,
+                    password: hashed_password,
+                },
+                newly_generated_credentials: None,
+            };
+
+            let serialized = toml::to_string_pretty(&initial_cfg)
+                .map_err(|e| ConfigError::Error(e.to_string()))?;
+            write_bytes_compat(&config_file, serialized.as_bytes())
+                .map_err(|e| ConfigError::Error(e.to_string()))?;
+            if !android_saf::is_saf_path_ref(&config_file) {
+                secure_file_permissions(&config_file);
+            }
+        }
+
+        let mut cfg = Self::init()?;
+
+        // If the caller explicitly passed a default_download_dir (e.g. Android switching
+        // between Internal Storage and an SD Card SAF tree), keep the "default" storage
+        // target in sync with the chosen download location.
+        if let Some(desired_dl) = default_download_dir {
+            let desired_str = desired_dl.to_string_lossy().to_string();
+            if let Some(default_storage) =
+                cfg.storage_config.iter_mut().find(|s| s.name == "default")
+            {
+                if default_storage.download_directory != desired_str {
+                    default_storage.download_directory = desired_str;
+                    if let Ok(serialized) = toml::to_string_pretty(&cfg) {
+                        let _ = write_bytes_compat(&config_file, serialized.as_bytes());
+                        if !android_saf::is_saf_path_ref(&config_file) {
+                            secure_file_permissions(&config_file);
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(cfg)
+    }
+
     pub fn data_dir() -> Result<PathBuf, ConfigError> {
-        let project_dir = Self::project_dirs()?;
-        let data = project_dir.data_dir().to_path_buf();
-        if !data.exists() {
-            let _ = fs::create_dir_all(&data);
+        let data = if let Some(custom) = APP_PATHS_OVERRIDE.get() {
+            custom.data_dir.clone()
+        } else {
+            Self::project_dirs()?.data_dir().to_path_buf()
+        };
+        if !path_exists_compat(&data) {
+            let _ = create_dir_all_compat(&data);
         }
         Ok(data)
     }
@@ -333,8 +535,8 @@ impl HydroxyConfig {
     pub fn logs_dir() -> Result<PathBuf, ConfigError> {
         let data_dir = Self::data_dir()?;
         let logs = data_dir.join("logs");
-        if !logs.exists() {
-            let _ = fs::create_dir_all(&logs);
+        if !path_exists_compat(&logs) {
+            let _ = create_dir_all_compat(&logs);
         }
         Ok(logs)
     }
@@ -345,8 +547,12 @@ impl HydroxyConfig {
     }
 
     fn config_dir() -> Result<PathBuf, ConfigError> {
-        let project_dir = Self::project_dirs()?;
-        Ok(project_dir.config_dir().to_path_buf())
+        if let Some(custom) = APP_PATHS_OVERRIDE.get() {
+            Ok(custom.config_dir.clone())
+        } else {
+            let project_dir = Self::project_dirs()?;
+            Ok(project_dir.config_dir().to_path_buf())
+        }
     }
 
     pub fn project_dirs() -> Result<ProjectDirs, ConfigError> {
@@ -395,10 +601,7 @@ password = "hashed_password"
         assert!(config.network_config.lpd_enabled);
         assert_eq!(config.limitations.max_active_uploads, 5);
         assert_eq!(config.limitations.dont_count_slow_torrents, true);
-        assert_eq!(
-            config.limitations.slow_torrent_dl_rate_threshold_kbps,
-            10
-        );
+        assert_eq!(config.limitations.slow_torrent_dl_rate_threshold_kbps, 10);
         assert_eq!(config.limitations.slow_torrent_inactive_timer_secs, 60);
         assert_eq!(config.limitations.max_peers_per_torrent, 50);
         assert_eq!(config.limitations.max_total_peers, 300);

@@ -1,4 +1,4 @@
-use hydroxy_storage_io::{file_region::FileRegion, piece_io::PieceIO};
+use hydroxy_storage_io::{android_saf, file_region::FileRegion, piece_io::PieceIO};
 use sha1::{Digest, Sha1};
 use std::path::Path;
 use tracing::info;
@@ -20,7 +20,21 @@ pub async fn verify_torrent_data_on_disk(
     let mut bitfield = vec![0u8; num_bytes];
     let mut completed_pieces = 0;
 
-    let any_file_exists = file_map.iter().any(|r| Path::new(&r.path).exists());
+    let mut any_file_exists = false;
+    for r in file_map {
+        let exists = if android_saf::is_saf_path(&r.path) {
+            let p = r.path.clone();
+            tokio::task::spawn_blocking(move || android_saf::saf_exists(&p))
+                .await
+                .unwrap_or(false)
+        } else {
+            Path::new(&r.path).exists()
+        };
+        if exists {
+            any_file_exists = true;
+            break;
+        }
+    }
     if !any_file_exists {
         info!("No existing files found on disk for torrent. Recheck skipped (0% complete).");
         return RecheckResult {

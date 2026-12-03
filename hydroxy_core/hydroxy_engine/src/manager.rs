@@ -1,7 +1,7 @@
 use anyhow::Result;
 use hydroxy_config::HydroxyConfig;
 use hydroxy_dht::DHTHandle;
-use hydroxy_storage_io::TorrentDirData;
+use hydroxy_storage_io::{TorrentDirData, android_saf};
 use hydroxy_utils::torrent_info::TorrentInfo;
 use std::{
     collections::{HashMap, HashSet},
@@ -36,13 +36,15 @@ impl Manager {
         // running in active_torrents are not read into memory and re-parsed every minute.
         let mut known_files: HashMap<PathBuf, (Option<SystemTime>, [u8; 20])> = HashMap::new();
 
-        // Check watch directory periodically every minute
+        // Check watch directory periodically every minute (or immediately when triggered)
         let mut scan_interval = tokio::time::interval(Duration::from_secs(60));
         let shutdown_notify = control_registry.shutdown_notify();
+        let rescan_notify = control_registry.rescan_notify();
 
         loop {
             tokio::select! {
                 _ = scan_interval.tick() => {},
+                _ = rescan_notify.notified() => {},
                 _ = shutdown_notify.notified() => {
                     info!(target: "major", "Watch directory scanner stopped for shutdown");
                     break;
@@ -76,21 +78,38 @@ impl Manager {
             let mut seen_paths: HashSet<PathBuf> = HashSet::new();
 
             for storage in &config.storage_config {
-                let watch_dir = if std::fs::create_dir_all(&storage.watch_directory).is_ok() {
-                    storage.watch_directory.clone()
-                } else {
-                    let local = format!("dottorrents_{}", storage.name);
-                    let _ = std::fs::create_dir_all(&local);
-                    local
-                };
+                let watch_dir = storage.watch_directory.clone();
+                if android_saf::is_saf_path(&watch_dir) {
+                    let wd = watch_dir.clone();
+                    let res = tokio::task::spawn_blocking(move || android_saf::saf_mkdirs(&wd))
+                        .await
+                        .map_err(|e| std::io::Error::other(e.to_string()));
+                    if let Err(e) = res.and_then(|r| r) {
+                        warn!(
+                            "Failed to create SAF watch directory '{}' [storage: {}]: {}",
+                            watch_dir, storage.name, e
+                        );
+                        continue;
+                    }
+                } else if let Err(e) = std::fs::create_dir_all(&watch_dir) {
+                    warn!(
+                        "Failed to create watch directory '{}' [storage: {}]: {}",
+                        watch_dir, storage.name, e
+                    );
+                    continue;
+                }
 
-                let download_dir = if std::fs::create_dir_all(&storage.download_directory).is_ok() {
-                    storage.download_directory.clone()
-                } else {
-                    let local = format!("downloads_{}", storage.name);
-                    let _ = std::fs::create_dir_all(&local);
-                    local
-                };
+                let download_dir = storage.download_directory.clone();
+                if android_saf::is_saf_path(&download_dir) {
+                    let dd = download_dir.clone();
+                    let _ = tokio::task::spawn_blocking(move || android_saf::saf_mkdirs(&dd)).await;
+                } else if let Err(e) = std::fs::create_dir_all(&download_dir) {
+                    warn!(
+                        "Failed to create download directory '{}' [storage: {}]: {}",
+                        download_dir, storage.name, e
+                    );
+                    continue;
+                }
 
                 let max_depth = if storage.watch_directory_max_depth == 0 {
                     3
@@ -128,11 +147,36 @@ impl Manager {
                             }
                         }
 
-                        let raw_bytes = match tokio::fs::read(&entry.path).await {
-                            Ok(b) => b,
-                            Err(e) => {
-                                warn!("Failed to read torrent file {:?}: {}", entry.path, e);
-                                continue;
+                        let raw_bytes = if android_saf::is_saf_path_ref(&entry.path) {
+                            let p = entry.path.to_string_lossy().to_string();
+                            match tokio::task::spawn_blocking(move || {
+                                android_saf::saf_read_bytes(&p)
+                            })
+                            .await
+                            {
+                                Ok(Ok(b)) => b,
+                                Ok(Err(e)) => {
+                                    warn!(
+                                        "Failed to read SAF torrent file {:?}: {}",
+                                        entry.path, e
+                                    );
+                                    continue;
+                                }
+                                Err(e) => {
+                                    warn!(
+                                        "Failed to join SAF torrent read {:?}: {}",
+                                        entry.path, e
+                                    );
+                                    continue;
+                                }
+                            }
+                        } else {
+                            match tokio::fs::read(&entry.path).await {
+                                Ok(b) => b,
+                                Err(e) => {
+                                    warn!("Failed to read torrent file {:?}: {}", entry.path, e);
+                                    continue;
+                                }
                             }
                         };
 

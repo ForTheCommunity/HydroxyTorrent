@@ -11,6 +11,7 @@ use tracing::{info, warn};
 pub mod errors;
 pub mod file_region;
 pub mod piece_io;
+pub mod android_saf;
 
 pub struct TorrentDirData {
     pub dir_name: String,

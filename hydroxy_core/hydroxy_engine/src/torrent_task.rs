@@ -6,7 +6,8 @@ use std::{
 
 use hydroxy_dht::DHTHandle;
 use hydroxy_state::TorrentState;
-use hydroxy_storage_io::file_region::FileRegion;
+use hydroxy_storage_io::{android_saf, file_region::FileRegion};
+
 use hydroxy_tracker::{Peer, Tracker, TrackerEvents};
 use hydroxy_utils::{
     get_peer_id,
@@ -201,8 +202,26 @@ impl TorrentTask {
         );
 
         let any_file_exists = {
-            let map = file_map.read().await;
-            map.iter().any(|r| std::path::Path::new(&r.path).exists())
+            let paths: Vec<String> = {
+                let map = file_map.read().await;
+                map.iter().map(|r| r.path.clone()).collect()
+            };
+            let mut found = false;
+            for p in paths {
+                let exists = if android_saf::is_saf_path(&p) {
+                    let sp = p.clone();
+                    tokio::task::spawn_blocking(move || android_saf::saf_exists(&sp))
+                        .await
+                        .unwrap_or(false)
+                } else {
+                    std::path::Path::new(&p).exists()
+                };
+                if exists {
+                    found = true;
+                    break;
+                }
+            }
+            found
         };
         let has_saved_pieces = hot_state.pieces.iter().any(|&b| b != 0);
 

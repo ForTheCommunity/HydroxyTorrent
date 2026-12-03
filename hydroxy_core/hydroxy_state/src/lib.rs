@@ -6,6 +6,7 @@ use hydroxy_bencode::{
     encode::encode_ordered_dict,
 };
 use hydroxy_config::HydroxyConfig;
+use hydroxy_storage_io::android_saf;
 use hydroxy_utils::torrent_info::{OtherInfos, TorrentInfo};
 use tracing::info;
 
@@ -114,10 +115,20 @@ impl TorrentState {
     ) -> Result<Self, StateError> {
         let state_dir = HydroxyConfig::state_dir()?;
         let file_name = format!("{}.hot_state", info_hash_v1);
+        let file_path = state_dir.join(&file_name);
 
-        let file_path = state_dir.join(file_name);
+        // for android
+        let is_saf = android_saf::is_saf_path_ref(&file_path);
+        let exists = if is_saf {
+            let p = file_path.to_string_lossy().to_string();
+            tokio::task::spawn_blocking(move || android_saf::saf_exists(&p))
+                .await
+                .unwrap_or(false)
+        } else {
+            file_path.exists()
+        };
 
-        if !file_path.exists() {
+        if !exists {
             info!(target: "major", "Torrent added (created state): '{}' ({})", &torrent_info.info.name, info_hash_v1);
 
             let total_pieces = torrent_info.info.pieces.len() / 20;
@@ -136,9 +147,21 @@ impl TorrentState {
             .await?;
         }
 
-        let file = tokio::fs::read(file_path)
-            .await
-            .map_err(hydroxy_storage_io::errors::StorageIOError::from)?;
+        let file = if is_saf {
+            let p = file_path.to_string_lossy().to_string();
+            tokio::task::spawn_blocking(move || android_saf::saf_read_bytes(&p))
+                .await
+                .map_err(|e| {
+                    hydroxy_storage_io::errors::StorageIOError::from(std::io::Error::other(
+                        e.to_string(),
+                    ))
+                })?
+                .map_err(hydroxy_storage_io::errors::StorageIOError::from)?
+        } else {
+            tokio::fs::read(file_path)
+                .await
+                .map_err(hydroxy_storage_io::errors::StorageIOError::from)?
+        };
 
         Ok(Self::decode_state(file)?)
     }
@@ -149,6 +172,20 @@ impl TorrentState {
         let encoded_data = state.encode_state();
 
         let state_dir = HydroxyConfig::state_dir()?;
+        
+        if android_saf::is_saf_path_ref(&state_dir) {
+            let dir_str = state_dir.to_string_lossy().to_string();
+            let file_str = state_dir.join(&file_name).to_string_lossy().to_string();
+            tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+                android_saf::saf_mkdirs(&dir_str)?;
+                android_saf::saf_write_bytes(&file_str, &encoded_data)?;
+                Ok(())
+            })
+            .await
+            .map_err(|e| std::io::Error::other(e.to_string()))??;
+            return Ok(());
+        }
+
         if !state_dir.exists() {
             tokio::fs::create_dir_all(&state_dir).await?;
         }

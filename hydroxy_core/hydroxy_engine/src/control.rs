@@ -19,6 +19,7 @@ pub struct TorrentControlRegistry {
     shutting_down: AtomicBool,
     shutdown_notify: Arc<Notify>,
     empty_notify: Arc<Notify>,
+    rescan_notify: Arc<Notify>,
 }
 
 impl Default for TorrentControlRegistry {
@@ -28,6 +29,7 @@ impl Default for TorrentControlRegistry {
             shutting_down: AtomicBool::new(false),
             shutdown_notify: Arc::new(Notify::new()),
             empty_notify: Arc::new(Notify::new()),
+            rescan_notify: Arc::new(Notify::new()),
         }
     }
 }
@@ -43,6 +45,14 @@ impl TorrentControlRegistry {
 
     pub fn shutdown_notify(&self) -> Arc<Notify> {
         Arc::clone(&self.shutdown_notify)
+    }
+
+    pub fn rescan_notify(&self) -> Arc<Notify> {
+        Arc::clone(&self.rescan_notify)
+    }
+
+    pub fn trigger_rescan(&self) {
+        self.rescan_notify.notify_one();
     }
 
     pub fn active_count(&self) -> usize {
