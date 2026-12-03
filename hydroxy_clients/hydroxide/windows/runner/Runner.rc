@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "hydroxide" "\0"
+            VALUE "CompanyName", "io.gitlab.ForTheCommunity" "\0"
+            VALUE "FileDescription", "hydroxy_torrent" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "hydroxide" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
-            VALUE "OriginalFilename", "hydroxide.exe" "\0"
-            VALUE "ProductName", "hydroxide" "\0"
+            VALUE "InternalName", "hydroxy_torrent" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 io.gitlab.ForTheCommunity. All rights reserved." "\0"
+            VALUE "OriginalFilename", "hydroxy_torrent.exe" "\0"
+            VALUE "ProductName", "hydroxy_torrent" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

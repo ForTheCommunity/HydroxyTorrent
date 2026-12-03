@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:hydroxide/src/rust/api/simple.dart';
-import 'package:hydroxide/src/rust/frb_generated.dart';
+import 'package:hydroxy_torrent/src/rust/api/simple.dart';
+import 'package:hydroxy_torrent/src/rust/frb_generated.dart';
 
 Future<void> main() async {
   await RustLib.init();

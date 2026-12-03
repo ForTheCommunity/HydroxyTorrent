@@ -1086,6 +1086,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hydroxy_rs2d_ffi"
+version = "0.1.0"
+dependencies = [
+ "flutter_rust_bridge",
+]
+
+[[package]]
 name = "hydroxy_state"
 version = "0.1.0"
 dependencies = [
@@ -2020,13 +2027,6 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
-]
-
-[[package]]
-name = "rust_lib_hydroxide"
-version = "0.1.0"
-dependencies = [
- "flutter_rust_bridge",
 ]
 
 [[package]]
