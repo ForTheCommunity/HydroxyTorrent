@@ -1,13 +1,22 @@
 [package]
 name = "hydroxy_rs2d_ffi"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 
 [lib]
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
 flutter_rust_bridge = "=2.13.0"
+hydroxy_config = { path = "../../../hydroxy_core/hydroxy_config" }
+hydroxy_engine = { path = "../../../hydroxy_core/hydroxy_engine" }
+hydroxy_storage_io = { path = "../../../hydroxy_core/hydroxy_storage_io" }
+hydroxy_utils = { path = "../../../hydroxy_core/hydroxy_utils" }
+tokio = { version = "1.49.0", features = ["full"] }
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+base64 = "0.22"
+dashmap = "6.2"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

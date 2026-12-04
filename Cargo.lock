@@ -1090,7 +1090,16 @@ dependencies = [
 name = "hydroxy_rs2d_ffi"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "dashmap 6.2.1",
  "flutter_rust_bridge",
+ "hydroxy_config",
+ "hydroxy_engine",
+ "hydroxy_storage_io",
+ "hydroxy_utils",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
