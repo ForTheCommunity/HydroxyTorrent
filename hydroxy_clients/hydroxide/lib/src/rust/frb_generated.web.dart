@@ -6,7 +6,11 @@
 // Static analysis wrongly picks the IO variant, thus ignore this
 // ignore_for_file: argument_type_not_assignable
 
-import 'api/simple.dart';
+import 'api/commands.dart';
+import 'api/lifecycle.dart';
+import 'api/queries.dart';
+import 'api/saf.dart';
+import 'api/types.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -24,10 +28,93 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   });
 
   @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
+  RustStreamSink<FrbSafRequest> dco_decode_StreamSink_frb_saf_request_Sse(
+    dynamic raw,
+  );
+
+  @protected
   String dco_decode_String(dynamic raw);
 
   @protected
+  bool dco_decode_bool(dynamic raw);
+
+  @protected
+  FrbTorrentDetail dco_decode_box_autoadd_frb_torrent_detail(dynamic raw);
+
+  @protected
+  double dco_decode_f_64(dynamic raw);
+
+  @protected
+  FrbPeerStats dco_decode_frb_peer_stats(dynamic raw);
+
+  @protected
+  FrbSafDirEntry dco_decode_frb_saf_dir_entry(dynamic raw);
+
+  @protected
+  FrbSafRequest dco_decode_frb_saf_request(dynamic raw);
+
+  @protected
+  FrbStorageTarget dco_decode_frb_storage_target(dynamic raw);
+
+  @protected
+  FrbSystemStats dco_decode_frb_system_stats(dynamic raw);
+
+  @protected
+  FrbTorrentDetail dco_decode_frb_torrent_detail(dynamic raw);
+
+  @protected
+  FrbTorrentFileItem dco_decode_frb_torrent_file_item(dynamic raw);
+
+  @protected
+  FrbTorrentItem dco_decode_frb_torrent_item(dynamic raw);
+
+  @protected
+  FrbTrackerStats dco_decode_frb_tracker_stats(dynamic raw);
+
+  @protected
+  int dco_decode_i_32(dynamic raw);
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<FrbPeerStats> dco_decode_list_frb_peer_stats(dynamic raw);
+
+  @protected
+  List<FrbSafDirEntry> dco_decode_list_frb_saf_dir_entry(dynamic raw);
+
+  @protected
+  List<FrbStorageTarget> dco_decode_list_frb_storage_target(dynamic raw);
+
+  @protected
+  List<FrbTorrentFileItem> dco_decode_list_frb_torrent_file_item(dynamic raw);
+
+  @protected
+  List<FrbTorrentItem> dco_decode_list_frb_torrent_item(dynamic raw);
+
+  @protected
+  List<FrbTrackerStats> dco_decode_list_frb_tracker_stats(dynamic raw);
+
+  @protected
+  List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  FrbTorrentDetail? dco_decode_opt_box_autoadd_frb_torrent_detail(dynamic raw);
+
+  @protected
+  int dco_decode_u_16(dynamic raw);
+
+  @protected
+  BigInt dco_decode_u_64(dynamic raw);
 
   @protected
   int dco_decode_u_8(dynamic raw);
@@ -36,10 +123,114 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<FrbSafRequest> sse_decode_StreamSink_frb_saf_request_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  FrbTorrentDetail sse_decode_box_autoadd_frb_torrent_detail(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
+  FrbPeerStats sse_decode_frb_peer_stats(SseDeserializer deserializer);
+
+  @protected
+  FrbSafDirEntry sse_decode_frb_saf_dir_entry(SseDeserializer deserializer);
+
+  @protected
+  FrbSafRequest sse_decode_frb_saf_request(SseDeserializer deserializer);
+
+  @protected
+  FrbStorageTarget sse_decode_frb_storage_target(SseDeserializer deserializer);
+
+  @protected
+  FrbSystemStats sse_decode_frb_system_stats(SseDeserializer deserializer);
+
+  @protected
+  FrbTorrentDetail sse_decode_frb_torrent_detail(SseDeserializer deserializer);
+
+  @protected
+  FrbTorrentFileItem sse_decode_frb_torrent_file_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FrbTorrentItem sse_decode_frb_torrent_item(SseDeserializer deserializer);
+
+  @protected
+  FrbTrackerStats sse_decode_frb_tracker_stats(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<FrbPeerStats> sse_decode_list_frb_peer_stats(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FrbSafDirEntry> sse_decode_list_frb_saf_dir_entry(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FrbStorageTarget> sse_decode_list_frb_storage_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FrbTorrentFileItem> sse_decode_list_frb_torrent_file_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FrbTorrentItem> sse_decode_list_frb_torrent_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FrbTrackerStats> sse_decode_list_frb_tracker_stats(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  FrbTorrentDetail? sse_decode_opt_box_autoadd_frb_torrent_detail(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  int sse_decode_u_16(SseDeserializer deserializer);
+
+  @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_8(SseDeserializer deserializer);
@@ -48,13 +239,127 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer);
+  BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
-  bool sse_decode_bool(SseDeserializer deserializer);
+  void sse_encode_AnyhowException(
+    AnyhowException self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_frb_saf_request_Sse(
+    RustStreamSink<FrbSafRequest> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_frb_torrent_detail(
+    FrbTorrentDetail self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_frb_peer_stats(FrbPeerStats self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_frb_saf_dir_entry(
+    FrbSafDirEntry self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_frb_saf_request(FrbSafRequest self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_frb_storage_target(
+    FrbStorageTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_frb_system_stats(
+    FrbSystemStats self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_frb_torrent_detail(
+    FrbTorrentDetail self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_frb_torrent_file_item(
+    FrbTorrentFileItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_frb_torrent_item(
+    FrbTorrentItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_frb_tracker_stats(
+    FrbTrackerStats self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_frb_peer_stats(
+    List<FrbPeerStats> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_frb_saf_dir_entry(
+    List<FrbSafDirEntry> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_frb_storage_target(
+    List<FrbStorageTarget> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_frb_torrent_file_item(
+    List<FrbTorrentFileItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_frb_torrent_item(
+    List<FrbTorrentItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_frb_tracker_stats(
+    List<FrbTrackerStats> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(
@@ -63,16 +368,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_frb_torrent_detail(
+    FrbTorrentDetail? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_u_16(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
   void sse_encode_u_8(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
 
   @protected
-  void sse_encode_i_32(int self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_bool(bool self, SseSerializer serializer);
+  void sse_encode_usize(BigInt self, SseSerializer serializer);
 }
 
 // Section: wire_class

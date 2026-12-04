@@ -3,7 +3,11 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
-import 'api/simple.dart';
+import 'api/commands.dart';
+import 'api/lifecycle.dart';
+import 'api/queries.dart';
+import 'api/saf.dart';
+import 'api/types.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -58,7 +62,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 
   @override
   Future<void> executeRustInitializers() async {
-    await api.crateApiSimpleInitApp();
+    await api.crateApiLifecycleInitApp();
   }
 
   @override
@@ -69,7 +73,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1918914929;
+  int get rustContentHash => 2033934654;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -81,9 +85,73 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
-  String crateApiSimpleGreet({required String name});
+  Future<String> crateApiCommandsAddTorrentBytesCmd({
+    required String fileName,
+    required List<int> bytes,
+    required String storage,
+    required String category,
+  });
 
-  Future<void> crateApiSimpleInitApp();
+  Future<String> crateApiCommandsAddTorrentFileCmd({
+    required String filePath,
+    required String storage,
+    required String category,
+  });
+
+  void crateApiSafCompleteSafRequest({
+    required BigInt requestId,
+    required int fd,
+    required bool boolResult,
+    required List<FrbSafDirEntry> entries,
+    String? error,
+  });
+
+  Future<String> crateApiQueriesGetMajorLogs();
+
+  Future<List<FrbStorageTarget>> crateApiQueriesGetStoragesList();
+
+  Future<FrbSystemStats> crateApiQueriesGetSystemStatsSnapshot();
+
+  Future<FrbTorrentDetail?> crateApiQueriesGetTorrentDetails({
+    required String infoHash,
+  });
+
+  Future<void> crateApiLifecycleInitApp();
+
+  bool crateApiLifecycleIsEngineRunning();
+
+  Future<List<FrbTorrentItem>> crateApiQueriesListTorrents();
+
+  Future<bool> crateApiCommandsPauseTorrentCmd({required String infoHash});
+
+  Future<List<String>> crateApiQueriesPollMinorLogs({required String subId});
+
+  Future<bool> crateApiCommandsReannounceTorrentCmd({required String infoHash});
+
+  Future<bool> crateApiCommandsRecheckTorrentCmd({required String infoHash});
+
+  Stream<FrbSafRequest> crateApiSafRegisterSafBridge();
+
+  Future<bool> crateApiCommandsRemoveTorrentCmd({
+    required String infoHash,
+    required bool deleteFiles,
+  });
+
+  Future<bool> crateApiCommandsResumeTorrentCmd({required String infoHash});
+
+  Future<bool> crateApiCommandsSetSequentialCmd({
+    required String infoHash,
+    required bool sequential,
+  });
+
+  Future<bool> crateApiLifecycleShutdownHydroxideEngine();
+
+  Future<void> crateApiLifecycleStartHydroxideEngine({
+    String? fallbackRootDir,
+    String? defaultDownloadDir,
+  });
+
+  Future<void> crateApiQueriesUnsubscribeMinorLogs({required String subId});
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -95,34 +163,57 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
-  String crateApiSimpleGreet({required String name}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
+  Future<String> crateApiCommandsAddTorrentBytesCmd({
+    required String fileName,
+    required List<int> bytes,
+    required String storage,
+    required String category,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(name, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1)!;
+          sse_encode_String(fileName, serializer);
+          sse_encode_list_prim_u_8_loose(bytes, serializer);
+          sse_encode_String(storage, serializer);
+          sse_encode_String(category, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1,
+            port: port_,
+          );
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
-          decodeErrorData: null,
+          decodeErrorData: sse_decode_String,
         ),
-        constMeta: kCrateApiSimpleGreetConstMeta,
-        argValues: [name],
+        constMeta: kCrateApiCommandsAddTorrentBytesCmdConstMeta,
+        argValues: [fileName, bytes, storage, category],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiSimpleGreetConstMeta =>
-      const TaskConstMeta(debugName: "greet", argNames: ["name"]);
+  TaskConstMeta get kCrateApiCommandsAddTorrentBytesCmdConstMeta =>
+      const TaskConstMeta(
+        debugName: "add_torrent_bytes_cmd",
+        argNames: ["fileName", "bytes", "storage", "category"],
+      );
 
   @override
-  Future<void> crateApiSimpleInitApp() {
+  Future<String> crateApiCommandsAddTorrentFileCmd({
+    required String filePath,
+    required String storage,
+    required String category,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(filePath, serializer);
+          sse_encode_String(storage, serializer);
+          sse_encode_String(category, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -131,18 +222,610 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiCommandsAddTorrentFileCmdConstMeta,
+        argValues: [filePath, storage, category],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCommandsAddTorrentFileCmdConstMeta =>
+      const TaskConstMeta(
+        debugName: "add_torrent_file_cmd",
+        argNames: ["filePath", "storage", "category"],
+      );
+
+  @override
+  void crateApiSafCompleteSafRequest({
+    required BigInt requestId,
+    required int fd,
+    required bool boolResult,
+    required List<FrbSafDirEntry> entries,
+    String? error,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_64(requestId, serializer);
+          sse_encode_i_32(fd, serializer);
+          sse_encode_bool(boolResult, serializer);
+          sse_encode_list_frb_saf_dir_entry(entries, serializer);
+          sse_encode_opt_String(error, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+        },
+        codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiSimpleInitAppConstMeta,
+        constMeta: kCrateApiSafCompleteSafRequestConstMeta,
+        argValues: [requestId, fd, boolResult, entries, error],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSafCompleteSafRequestConstMeta =>
+      const TaskConstMeta(
+        debugName: "complete_saf_request",
+        argNames: ["requestId", "fd", "boolResult", "entries", "error"],
+      );
+
+  @override
+  Future<String> crateApiQueriesGetMajorLogs() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiQueriesGetMajorLogsConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiSimpleInitAppConstMeta =>
+  TaskConstMeta get kCrateApiQueriesGetMajorLogsConstMeta =>
+      const TaskConstMeta(debugName: "get_major_logs", argNames: []);
+
+  @override
+  Future<List<FrbStorageTarget>> crateApiQueriesGetStoragesList() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 5,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_frb_storage_target,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiQueriesGetStoragesListConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiQueriesGetStoragesListConstMeta =>
+      const TaskConstMeta(debugName: "get_storages_list", argNames: []);
+
+  @override
+  Future<FrbSystemStats> crateApiQueriesGetSystemStatsSnapshot() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_frb_system_stats,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiQueriesGetSystemStatsSnapshotConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiQueriesGetSystemStatsSnapshotConstMeta =>
+      const TaskConstMeta(debugName: "get_system_stats_snapshot", argNames: []);
+
+  @override
+  Future<FrbTorrentDetail?> crateApiQueriesGetTorrentDetails({
+    required String infoHash,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(infoHash, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 7,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_frb_torrent_detail,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiQueriesGetTorrentDetailsConstMeta,
+        argValues: [infoHash],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiQueriesGetTorrentDetailsConstMeta =>
+      const TaskConstMeta(
+        debugName: "get_torrent_details",
+        argNames: ["infoHash"],
+      );
+
+  @override
+  Future<void> crateApiLifecycleInitApp() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 8,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiLifecycleInitAppConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLifecycleInitAppConstMeta =>
       const TaskConstMeta(debugName: "init_app", argNames: []);
+
+  @override
+  bool crateApiLifecycleIsEngineRunning() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiLifecycleIsEngineRunningConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLifecycleIsEngineRunningConstMeta =>
+      const TaskConstMeta(debugName: "is_engine_running", argNames: []);
+
+  @override
+  Future<List<FrbTorrentItem>> crateApiQueriesListTorrents() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_frb_torrent_item,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiQueriesListTorrentsConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiQueriesListTorrentsConstMeta =>
+      const TaskConstMeta(debugName: "list_torrents", argNames: []);
+
+  @override
+  Future<bool> crateApiCommandsPauseTorrentCmd({required String infoHash}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(infoHash, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiCommandsPauseTorrentCmdConstMeta,
+        argValues: [infoHash],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCommandsPauseTorrentCmdConstMeta =>
+      const TaskConstMeta(
+        debugName: "pause_torrent_cmd",
+        argNames: ["infoHash"],
+      );
+
+  @override
+  Future<List<String>> crateApiQueriesPollMinorLogs({required String subId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(subId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiQueriesPollMinorLogsConstMeta,
+        argValues: [subId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiQueriesPollMinorLogsConstMeta =>
+      const TaskConstMeta(debugName: "poll_minor_logs", argNames: ["subId"]);
+
+  @override
+  Future<bool> crateApiCommandsReannounceTorrentCmd({
+    required String infoHash,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(infoHash, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiCommandsReannounceTorrentCmdConstMeta,
+        argValues: [infoHash],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCommandsReannounceTorrentCmdConstMeta =>
+      const TaskConstMeta(
+        debugName: "reannounce_torrent_cmd",
+        argNames: ["infoHash"],
+      );
+
+  @override
+  Future<bool> crateApiCommandsRecheckTorrentCmd({required String infoHash}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(infoHash, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiCommandsRecheckTorrentCmdConstMeta,
+        argValues: [infoHash],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCommandsRecheckTorrentCmdConstMeta =>
+      const TaskConstMeta(
+        debugName: "recheck_torrent_cmd",
+        argNames: ["infoHash"],
+      );
+
+  @override
+  Stream<FrbSafRequest> crateApiSafRegisterSafBridge() {
+    final sink = RustStreamSink<FrbSafRequest>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_StreamSink_frb_saf_request_Sse(sink, serializer);
+            pdeCallFfi(
+              generalizedFrbRustBinding,
+              serializer,
+              funcId: 15,
+              port: port_,
+            );
+          },
+          codec: SseCodec(
+            decodeSuccessData: sse_decode_unit,
+            decodeErrorData: null,
+          ),
+          constMeta: kCrateApiSafRegisterSafBridgeConstMeta,
+          argValues: [sink],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiSafRegisterSafBridgeConstMeta =>
+      const TaskConstMeta(debugName: "register_saf_bridge", argNames: ["sink"]);
+
+  @override
+  Future<bool> crateApiCommandsRemoveTorrentCmd({
+    required String infoHash,
+    required bool deleteFiles,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(infoHash, serializer);
+          sse_encode_bool(deleteFiles, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiCommandsRemoveTorrentCmdConstMeta,
+        argValues: [infoHash, deleteFiles],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCommandsRemoveTorrentCmdConstMeta =>
+      const TaskConstMeta(
+        debugName: "remove_torrent_cmd",
+        argNames: ["infoHash", "deleteFiles"],
+      );
+
+  @override
+  Future<bool> crateApiCommandsResumeTorrentCmd({required String infoHash}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(infoHash, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 17,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiCommandsResumeTorrentCmdConstMeta,
+        argValues: [infoHash],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCommandsResumeTorrentCmdConstMeta =>
+      const TaskConstMeta(
+        debugName: "resume_torrent_cmd",
+        argNames: ["infoHash"],
+      );
+
+  @override
+  Future<bool> crateApiCommandsSetSequentialCmd({
+    required String infoHash,
+    required bool sequential,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(infoHash, serializer);
+          sse_encode_bool(sequential, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 18,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiCommandsSetSequentialCmdConstMeta,
+        argValues: [infoHash, sequential],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCommandsSetSequentialCmdConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_sequential_cmd",
+        argNames: ["infoHash", "sequential"],
+      );
+
+  @override
+  Future<bool> crateApiLifecycleShutdownHydroxideEngine() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiLifecycleShutdownHydroxideEngineConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLifecycleShutdownHydroxideEngineConstMeta =>
+      const TaskConstMeta(debugName: "shutdown_hydroxide_engine", argNames: []);
+
+  @override
+  Future<void> crateApiLifecycleStartHydroxideEngine({
+    String? fallbackRootDir,
+    String? defaultDownloadDir,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_String(fallbackRootDir, serializer);
+          sse_encode_opt_String(defaultDownloadDir, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiLifecycleStartHydroxideEngineConstMeta,
+        argValues: [fallbackRootDir, defaultDownloadDir],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLifecycleStartHydroxideEngineConstMeta =>
+      const TaskConstMeta(
+        debugName: "start_hydroxide_engine",
+        argNames: ["fallbackRootDir", "defaultDownloadDir"],
+      );
+
+  @override
+  Future<void> crateApiQueriesUnsubscribeMinorLogs({required String subId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(subId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 21,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiQueriesUnsubscribeMinorLogsConstMeta,
+        argValues: [subId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiQueriesUnsubscribeMinorLogsConstMeta =>
+      const TaskConstMeta(
+        debugName: "unsubscribe_minor_logs",
+        argNames: ["subId"],
+      );
+
+  @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AnyhowException(raw as String);
+  }
+
+  @protected
+  RustStreamSink<FrbSafRequest> dco_decode_StreamSink_frb_saf_request_Sse(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
 
   @protected
   String dco_decode_String(dynamic raw) {
@@ -151,9 +834,273 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool dco_decode_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as bool;
+  }
+
+  @protected
+  FrbTorrentDetail dco_decode_box_autoadd_frb_torrent_detail(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_frb_torrent_detail(raw);
+  }
+
+  @protected
+  double dco_decode_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as double;
+  }
+
+  @protected
+  FrbPeerStats dco_decode_frb_peer_stats(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return FrbPeerStats(
+      ipAddr: dco_decode_String(arr[0]),
+      port: dco_decode_u_16(arr[1]),
+      clientId: dco_decode_String(arr[2]),
+      state: dco_decode_String(arr[3]),
+      progress: dco_decode_f_64(arr[4]),
+      downloadedBytes: dco_decode_u_64(arr[5]),
+      uploadedBytes: dco_decode_u_64(arr[6]),
+      downloadSpeed: dco_decode_f_64(arr[7]),
+      uploadSpeed: dco_decode_f_64(arr[8]),
+      piecesReceived: dco_decode_u_64(arr[9]),
+      connectedDurationSecs: dco_decode_u_64(arr[10]),
+    );
+  }
+
+  @protected
+  FrbSafDirEntry dco_decode_frb_saf_dir_entry(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return FrbSafDirEntry(
+      name: dco_decode_String(arr[0]),
+      isDir: dco_decode_bool(arr[1]),
+    );
+  }
+
+  @protected
+  FrbSafRequest dco_decode_frb_saf_request(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return FrbSafRequest(
+      requestId: dco_decode_u_64(arr[0]),
+      op: dco_decode_String(arr[1]),
+      relativePath: dco_decode_String(arr[2]),
+      write: dco_decode_bool(arr[3]),
+      create: dco_decode_bool(arr[4]),
+      truncate: dco_decode_bool(arr[5]),
+    );
+  }
+
+  @protected
+  FrbStorageTarget dco_decode_frb_storage_target(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return FrbStorageTarget(
+      name: dco_decode_String(arr[0]),
+      watchDirectory: dco_decode_String(arr[1]),
+      downloadDirectory: dco_decode_String(arr[2]),
+      tempDirectory: dco_decode_opt_String(arr[3]),
+      categories: dco_decode_list_String(arr[4]),
+    );
+  }
+
+  @protected
+  FrbSystemStats dco_decode_frb_system_stats(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return FrbSystemStats(
+      systemTotalBytes: dco_decode_u_64(arr[0]),
+      systemUsedBytes: dco_decode_u_64(arr[1]),
+      processRssBytes: dco_decode_u_64(arr[2]),
+      dhtEnabled: dco_decode_bool(arr[3]),
+      dhtPort: dco_decode_u_16(arr[4]),
+      dhtNodes: dco_decode_usize(arr[5]),
+      dhtGoodNodes: dco_decode_usize(arr[6]),
+    );
+  }
+
+  @protected
+  FrbTorrentDetail dco_decode_frb_torrent_detail(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 18)
+      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
+    return FrbTorrentDetail(
+      infoHash: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      category: dco_decode_String(arr[2]),
+      size: dco_decode_u_64(arr[3]),
+      downloaded: dco_decode_u_64(arr[4]),
+      uploaded: dco_decode_u_64(arr[5]),
+      progress: dco_decode_f_64(arr[6]),
+      status: dco_decode_String(arr[7]),
+      downloadSpeed: dco_decode_f_64(arr[8]),
+      uploadSpeed: dco_decode_f_64(arr[9]),
+      peers: dco_decode_usize(arr[10]),
+      totalPieces: dco_decode_usize(arr[11]),
+      completedPieces: dco_decode_usize(arr[12]),
+      sequential: dco_decode_bool(arr[13]),
+      pieces: dco_decode_String(arr[14]),
+      peerList: dco_decode_list_frb_peer_stats(arr[15]),
+      trackers: dco_decode_list_frb_tracker_stats(arr[16]),
+      files: dco_decode_list_frb_torrent_file_item(arr[17]),
+    );
+  }
+
+  @protected
+  FrbTorrentFileItem dco_decode_frb_torrent_file_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return FrbTorrentFileItem(
+      id: dco_decode_usize(arr[0]),
+      name: dco_decode_String(arr[1]),
+      path: dco_decode_String(arr[2]),
+      size: dco_decode_u_64(arr[3]),
+      progress: dco_decode_f_64(arr[4]),
+      priority: dco_decode_String(arr[5]),
+    );
+  }
+
+  @protected
+  FrbTorrentItem dco_decode_frb_torrent_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 15)
+      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    return FrbTorrentItem(
+      infoHash: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      storage: dco_decode_String(arr[2]),
+      category: dco_decode_String(arr[3]),
+      size: dco_decode_u_64(arr[4]),
+      downloaded: dco_decode_u_64(arr[5]),
+      uploaded: dco_decode_u_64(arr[6]),
+      progress: dco_decode_f_64(arr[7]),
+      status: dco_decode_String(arr[8]),
+      downloadSpeed: dco_decode_f_64(arr[9]),
+      uploadSpeed: dco_decode_f_64(arr[10]),
+      peers: dco_decode_usize(arr[11]),
+      totalPieces: dco_decode_usize(arr[12]),
+      completedPieces: dco_decode_usize(arr[13]),
+      sequential: dco_decode_bool(arr[14]),
+    );
+  }
+
+  @protected
+  FrbTrackerStats dco_decode_frb_tracker_stats(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return FrbTrackerStats(
+      tier: dco_decode_usize(arr[0]),
+      url: dco_decode_String(arr[1]),
+      status: dco_decode_String(arr[2]),
+      peers: dco_decode_usize(arr[3]),
+      interval: dco_decode_u_64(arr[4]),
+      nextAnnounce: dco_decode_u_64(arr[5]),
+    );
+  }
+
+  @protected
+  int dco_decode_i_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_String).toList();
+  }
+
+  @protected
+  List<FrbPeerStats> dco_decode_list_frb_peer_stats(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_frb_peer_stats).toList();
+  }
+
+  @protected
+  List<FrbSafDirEntry> dco_decode_list_frb_saf_dir_entry(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_frb_saf_dir_entry).toList();
+  }
+
+  @protected
+  List<FrbStorageTarget> dco_decode_list_frb_storage_target(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_frb_storage_target).toList();
+  }
+
+  @protected
+  List<FrbTorrentFileItem> dco_decode_list_frb_torrent_file_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_frb_torrent_file_item)
+        .toList();
+  }
+
+  @protected
+  List<FrbTorrentItem> dco_decode_list_frb_torrent_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_frb_torrent_item).toList();
+  }
+
+  @protected
+  List<FrbTrackerStats> dco_decode_list_frb_tracker_stats(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_frb_tracker_stats).toList();
+  }
+
+  @protected
+  List<int> dco_decode_list_prim_u_8_loose(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as List<int>;
+  }
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
+  }
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
+  FrbTorrentDetail? dco_decode_opt_box_autoadd_frb_torrent_detail(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_frb_torrent_detail(raw);
+  }
+
+  @protected
+  int dco_decode_u_16(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
+  BigInt dco_decode_u_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeU64(raw);
   }
 
   @protected
@@ -169,6 +1116,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BigInt dco_decode_usize(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeU64(raw);
+  }
+
+  @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_String(deserializer);
+    return AnyhowException(inner);
+  }
+
+  @protected
+  RustStreamSink<FrbSafRequest> sse_decode_StreamSink_frb_saf_request_Sse(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_list_prim_u_8_strict(deserializer);
@@ -176,10 +1144,389 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool sse_decode_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint8() != 0;
+  }
+
+  @protected
+  FrbTorrentDetail sse_decode_box_autoadd_frb_torrent_detail(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_frb_torrent_detail(deserializer));
+  }
+
+  @protected
+  double sse_decode_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getFloat64();
+  }
+
+  @protected
+  FrbPeerStats sse_decode_frb_peer_stats(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_ipAddr = sse_decode_String(deserializer);
+    var var_port = sse_decode_u_16(deserializer);
+    var var_clientId = sse_decode_String(deserializer);
+    var var_state = sse_decode_String(deserializer);
+    var var_progress = sse_decode_f_64(deserializer);
+    var var_downloadedBytes = sse_decode_u_64(deserializer);
+    var var_uploadedBytes = sse_decode_u_64(deserializer);
+    var var_downloadSpeed = sse_decode_f_64(deserializer);
+    var var_uploadSpeed = sse_decode_f_64(deserializer);
+    var var_piecesReceived = sse_decode_u_64(deserializer);
+    var var_connectedDurationSecs = sse_decode_u_64(deserializer);
+    return FrbPeerStats(
+      ipAddr: var_ipAddr,
+      port: var_port,
+      clientId: var_clientId,
+      state: var_state,
+      progress: var_progress,
+      downloadedBytes: var_downloadedBytes,
+      uploadedBytes: var_uploadedBytes,
+      downloadSpeed: var_downloadSpeed,
+      uploadSpeed: var_uploadSpeed,
+      piecesReceived: var_piecesReceived,
+      connectedDurationSecs: var_connectedDurationSecs,
+    );
+  }
+
+  @protected
+  FrbSafDirEntry sse_decode_frb_saf_dir_entry(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_isDir = sse_decode_bool(deserializer);
+    return FrbSafDirEntry(name: var_name, isDir: var_isDir);
+  }
+
+  @protected
+  FrbSafRequest sse_decode_frb_saf_request(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_requestId = sse_decode_u_64(deserializer);
+    var var_op = sse_decode_String(deserializer);
+    var var_relativePath = sse_decode_String(deserializer);
+    var var_write = sse_decode_bool(deserializer);
+    var var_create = sse_decode_bool(deserializer);
+    var var_truncate = sse_decode_bool(deserializer);
+    return FrbSafRequest(
+      requestId: var_requestId,
+      op: var_op,
+      relativePath: var_relativePath,
+      write: var_write,
+      create: var_create,
+      truncate: var_truncate,
+    );
+  }
+
+  @protected
+  FrbStorageTarget sse_decode_frb_storage_target(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_watchDirectory = sse_decode_String(deserializer);
+    var var_downloadDirectory = sse_decode_String(deserializer);
+    var var_tempDirectory = sse_decode_opt_String(deserializer);
+    var var_categories = sse_decode_list_String(deserializer);
+    return FrbStorageTarget(
+      name: var_name,
+      watchDirectory: var_watchDirectory,
+      downloadDirectory: var_downloadDirectory,
+      tempDirectory: var_tempDirectory,
+      categories: var_categories,
+    );
+  }
+
+  @protected
+  FrbSystemStats sse_decode_frb_system_stats(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_systemTotalBytes = sse_decode_u_64(deserializer);
+    var var_systemUsedBytes = sse_decode_u_64(deserializer);
+    var var_processRssBytes = sse_decode_u_64(deserializer);
+    var var_dhtEnabled = sse_decode_bool(deserializer);
+    var var_dhtPort = sse_decode_u_16(deserializer);
+    var var_dhtNodes = sse_decode_usize(deserializer);
+    var var_dhtGoodNodes = sse_decode_usize(deserializer);
+    return FrbSystemStats(
+      systemTotalBytes: var_systemTotalBytes,
+      systemUsedBytes: var_systemUsedBytes,
+      processRssBytes: var_processRssBytes,
+      dhtEnabled: var_dhtEnabled,
+      dhtPort: var_dhtPort,
+      dhtNodes: var_dhtNodes,
+      dhtGoodNodes: var_dhtGoodNodes,
+    );
+  }
+
+  @protected
+  FrbTorrentDetail sse_decode_frb_torrent_detail(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_infoHash = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_category = sse_decode_String(deserializer);
+    var var_size = sse_decode_u_64(deserializer);
+    var var_downloaded = sse_decode_u_64(deserializer);
+    var var_uploaded = sse_decode_u_64(deserializer);
+    var var_progress = sse_decode_f_64(deserializer);
+    var var_status = sse_decode_String(deserializer);
+    var var_downloadSpeed = sse_decode_f_64(deserializer);
+    var var_uploadSpeed = sse_decode_f_64(deserializer);
+    var var_peers = sse_decode_usize(deserializer);
+    var var_totalPieces = sse_decode_usize(deserializer);
+    var var_completedPieces = sse_decode_usize(deserializer);
+    var var_sequential = sse_decode_bool(deserializer);
+    var var_pieces = sse_decode_String(deserializer);
+    var var_peerList = sse_decode_list_frb_peer_stats(deserializer);
+    var var_trackers = sse_decode_list_frb_tracker_stats(deserializer);
+    var var_files = sse_decode_list_frb_torrent_file_item(deserializer);
+    return FrbTorrentDetail(
+      infoHash: var_infoHash,
+      name: var_name,
+      category: var_category,
+      size: var_size,
+      downloaded: var_downloaded,
+      uploaded: var_uploaded,
+      progress: var_progress,
+      status: var_status,
+      downloadSpeed: var_downloadSpeed,
+      uploadSpeed: var_uploadSpeed,
+      peers: var_peers,
+      totalPieces: var_totalPieces,
+      completedPieces: var_completedPieces,
+      sequential: var_sequential,
+      pieces: var_pieces,
+      peerList: var_peerList,
+      trackers: var_trackers,
+      files: var_files,
+    );
+  }
+
+  @protected
+  FrbTorrentFileItem sse_decode_frb_torrent_file_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_usize(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_path = sse_decode_String(deserializer);
+    var var_size = sse_decode_u_64(deserializer);
+    var var_progress = sse_decode_f_64(deserializer);
+    var var_priority = sse_decode_String(deserializer);
+    return FrbTorrentFileItem(
+      id: var_id,
+      name: var_name,
+      path: var_path,
+      size: var_size,
+      progress: var_progress,
+      priority: var_priority,
+    );
+  }
+
+  @protected
+  FrbTorrentItem sse_decode_frb_torrent_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_infoHash = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_storage = sse_decode_String(deserializer);
+    var var_category = sse_decode_String(deserializer);
+    var var_size = sse_decode_u_64(deserializer);
+    var var_downloaded = sse_decode_u_64(deserializer);
+    var var_uploaded = sse_decode_u_64(deserializer);
+    var var_progress = sse_decode_f_64(deserializer);
+    var var_status = sse_decode_String(deserializer);
+    var var_downloadSpeed = sse_decode_f_64(deserializer);
+    var var_uploadSpeed = sse_decode_f_64(deserializer);
+    var var_peers = sse_decode_usize(deserializer);
+    var var_totalPieces = sse_decode_usize(deserializer);
+    var var_completedPieces = sse_decode_usize(deserializer);
+    var var_sequential = sse_decode_bool(deserializer);
+    return FrbTorrentItem(
+      infoHash: var_infoHash,
+      name: var_name,
+      storage: var_storage,
+      category: var_category,
+      size: var_size,
+      downloaded: var_downloaded,
+      uploaded: var_uploaded,
+      progress: var_progress,
+      status: var_status,
+      downloadSpeed: var_downloadSpeed,
+      uploadSpeed: var_uploadSpeed,
+      peers: var_peers,
+      totalPieces: var_totalPieces,
+      completedPieces: var_completedPieces,
+      sequential: var_sequential,
+    );
+  }
+
+  @protected
+  FrbTrackerStats sse_decode_frb_tracker_stats(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_tier = sse_decode_usize(deserializer);
+    var var_url = sse_decode_String(deserializer);
+    var var_status = sse_decode_String(deserializer);
+    var var_peers = sse_decode_usize(deserializer);
+    var var_interval = sse_decode_u_64(deserializer);
+    var var_nextAnnounce = sse_decode_u_64(deserializer);
+    return FrbTrackerStats(
+      tier: var_tier,
+      url: var_url,
+      status: var_status,
+      peers: var_peers,
+      interval: var_interval,
+      nextAnnounce: var_nextAnnounce,
+    );
+  }
+
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getInt32();
+  }
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <String>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_String(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<FrbPeerStats> sse_decode_list_frb_peer_stats(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FrbPeerStats>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_frb_peer_stats(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<FrbSafDirEntry> sse_decode_list_frb_saf_dir_entry(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FrbSafDirEntry>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_frb_saf_dir_entry(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<FrbStorageTarget> sse_decode_list_frb_storage_target(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FrbStorageTarget>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_frb_storage_target(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<FrbTorrentFileItem> sse_decode_list_frb_torrent_file_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FrbTorrentFileItem>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_frb_torrent_file_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<FrbTorrentItem> sse_decode_list_frb_torrent_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FrbTorrentItem>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_frb_torrent_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<FrbTrackerStats> sse_decode_list_frb_tracker_stats(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FrbTrackerStats>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_frb_tracker_stats(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  FrbTorrentDetail? sse_decode_opt_box_autoadd_frb_torrent_detail(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_frb_torrent_detail(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  int sse_decode_u_16(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint16();
+  }
+
+  @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getBigUint64();
   }
 
   @protected
@@ -194,21 +1541,306 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer) {
+  BigInt sse_decode_usize(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return deserializer.buffer.getInt32();
+    return deserializer.buffer.getBigUint64();
   }
 
   @protected
-  bool sse_decode_bool(SseDeserializer deserializer) {
+  void sse_encode_AnyhowException(
+    AnyhowException self,
+    SseSerializer serializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return deserializer.buffer.getUint8() != 0;
+    sse_encode_String(self.message, serializer);
+  }
+
+  @protected
+  void sse_encode_StreamSink_frb_saf_request_Sse(
+    RustStreamSink<FrbSafRequest> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_frb_saf_request,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+      ),
+      serializer,
+    );
   }
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_prim_u_8_strict(utf8.encoder.convert(self), serializer);
+  }
+
+  @protected
+  void sse_encode_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint8(self ? 1 : 0);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_frb_torrent_detail(
+    FrbTorrentDetail self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_frb_torrent_detail(self, serializer);
+  }
+
+  @protected
+  void sse_encode_f_64(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putFloat64(self);
+  }
+
+  @protected
+  void sse_encode_frb_peer_stats(FrbPeerStats self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.ipAddr, serializer);
+    sse_encode_u_16(self.port, serializer);
+    sse_encode_String(self.clientId, serializer);
+    sse_encode_String(self.state, serializer);
+    sse_encode_f_64(self.progress, serializer);
+    sse_encode_u_64(self.downloadedBytes, serializer);
+    sse_encode_u_64(self.uploadedBytes, serializer);
+    sse_encode_f_64(self.downloadSpeed, serializer);
+    sse_encode_f_64(self.uploadSpeed, serializer);
+    sse_encode_u_64(self.piecesReceived, serializer);
+    sse_encode_u_64(self.connectedDurationSecs, serializer);
+  }
+
+  @protected
+  void sse_encode_frb_saf_dir_entry(
+    FrbSafDirEntry self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_bool(self.isDir, serializer);
+  }
+
+  @protected
+  void sse_encode_frb_saf_request(
+    FrbSafRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_64(self.requestId, serializer);
+    sse_encode_String(self.op, serializer);
+    sse_encode_String(self.relativePath, serializer);
+    sse_encode_bool(self.write, serializer);
+    sse_encode_bool(self.create, serializer);
+    sse_encode_bool(self.truncate, serializer);
+  }
+
+  @protected
+  void sse_encode_frb_storage_target(
+    FrbStorageTarget self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.watchDirectory, serializer);
+    sse_encode_String(self.downloadDirectory, serializer);
+    sse_encode_opt_String(self.tempDirectory, serializer);
+    sse_encode_list_String(self.categories, serializer);
+  }
+
+  @protected
+  void sse_encode_frb_system_stats(
+    FrbSystemStats self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_64(self.systemTotalBytes, serializer);
+    sse_encode_u_64(self.systemUsedBytes, serializer);
+    sse_encode_u_64(self.processRssBytes, serializer);
+    sse_encode_bool(self.dhtEnabled, serializer);
+    sse_encode_u_16(self.dhtPort, serializer);
+    sse_encode_usize(self.dhtNodes, serializer);
+    sse_encode_usize(self.dhtGoodNodes, serializer);
+  }
+
+  @protected
+  void sse_encode_frb_torrent_detail(
+    FrbTorrentDetail self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.infoHash, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.category, serializer);
+    sse_encode_u_64(self.size, serializer);
+    sse_encode_u_64(self.downloaded, serializer);
+    sse_encode_u_64(self.uploaded, serializer);
+    sse_encode_f_64(self.progress, serializer);
+    sse_encode_String(self.status, serializer);
+    sse_encode_f_64(self.downloadSpeed, serializer);
+    sse_encode_f_64(self.uploadSpeed, serializer);
+    sse_encode_usize(self.peers, serializer);
+    sse_encode_usize(self.totalPieces, serializer);
+    sse_encode_usize(self.completedPieces, serializer);
+    sse_encode_bool(self.sequential, serializer);
+    sse_encode_String(self.pieces, serializer);
+    sse_encode_list_frb_peer_stats(self.peerList, serializer);
+    sse_encode_list_frb_tracker_stats(self.trackers, serializer);
+    sse_encode_list_frb_torrent_file_item(self.files, serializer);
+  }
+
+  @protected
+  void sse_encode_frb_torrent_file_item(
+    FrbTorrentFileItem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(self.id, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.path, serializer);
+    sse_encode_u_64(self.size, serializer);
+    sse_encode_f_64(self.progress, serializer);
+    sse_encode_String(self.priority, serializer);
+  }
+
+  @protected
+  void sse_encode_frb_torrent_item(
+    FrbTorrentItem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.infoHash, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.storage, serializer);
+    sse_encode_String(self.category, serializer);
+    sse_encode_u_64(self.size, serializer);
+    sse_encode_u_64(self.downloaded, serializer);
+    sse_encode_u_64(self.uploaded, serializer);
+    sse_encode_f_64(self.progress, serializer);
+    sse_encode_String(self.status, serializer);
+    sse_encode_f_64(self.downloadSpeed, serializer);
+    sse_encode_f_64(self.uploadSpeed, serializer);
+    sse_encode_usize(self.peers, serializer);
+    sse_encode_usize(self.totalPieces, serializer);
+    sse_encode_usize(self.completedPieces, serializer);
+    sse_encode_bool(self.sequential, serializer);
+  }
+
+  @protected
+  void sse_encode_frb_tracker_stats(
+    FrbTrackerStats self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(self.tier, serializer);
+    sse_encode_String(self.url, serializer);
+    sse_encode_String(self.status, serializer);
+    sse_encode_usize(self.peers, serializer);
+    sse_encode_u_64(self.interval, serializer);
+    sse_encode_u_64(self.nextAnnounce, serializer);
+  }
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putInt32(self);
+  }
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_String(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_frb_peer_stats(
+    List<FrbPeerStats> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_frb_peer_stats(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_frb_saf_dir_entry(
+    List<FrbSafDirEntry> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_frb_saf_dir_entry(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_frb_storage_target(
+    List<FrbStorageTarget> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_frb_storage_target(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_frb_torrent_file_item(
+    List<FrbTorrentFileItem> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_frb_torrent_file_item(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_frb_torrent_item(
+    List<FrbTorrentItem> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_frb_torrent_item(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_frb_tracker_stats(
+    List<FrbTrackerStats> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_frb_tracker_stats(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_prim_u_8_loose(
+    List<int> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint8List(
+      self is Uint8List ? self : Uint8List.fromList(self),
+    );
   }
 
   @protected
@@ -219,6 +1851,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putUint8List(self);
+  }
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_String(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_frb_torrent_detail(
+    FrbTorrentDetail? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_frb_torrent_detail(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_u_16(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint16(self);
+  }
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putBigUint64(self);
   }
 
   @protected
@@ -233,14 +1900,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_i_32(int self, SseSerializer serializer) {
+  void sse_encode_usize(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    serializer.buffer.putInt32(self);
-  }
-
-  @protected
-  void sse_encode_bool(bool self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    serializer.buffer.putUint8(self ? 1 : 0);
+    serializer.buffer.putBigUint64(self);
   }
 }
