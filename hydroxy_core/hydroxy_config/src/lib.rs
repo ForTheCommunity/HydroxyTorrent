@@ -433,7 +433,8 @@ impl HydroxyConfig {
             let download_dir = default_download_dir
                 .clone()
                 .or_else(|| {
-                    UserDirs::new().and_then(|u| u.download_dir().map(|d| d.join("Hydroxide")))
+                    UserDirs::new()
+                        .and_then(|u| u.download_dir().map(|d| d.join("Hydroxy Torrent")))
                 })
                 .unwrap_or_else(|| data_dir.join("downloads"));
 
@@ -555,7 +556,7 @@ mod tests {
     #[test]
     fn test_config_file_path() {
         let path = HydroxyConfig::config_file_path().expect("Failed to get config path");
-        assert!(path.ends_with(".config/hydroxy_torrent/hydroxy_config.toml"));
+        assert!(path.ends_with(".config/hydroxy_daemon/hydroxy_config.toml"));
     }
 
     #[test]
