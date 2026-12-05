@@ -1,12 +1,10 @@
 # ==============================================================================
 # HydroxyTorrent Default Configuration
 # ==============================================================================
-# Default location on Linux: ~/.config/hydroxy_torrent/hydroxy_config.toml
-# NOTE: Configuration keys may evolve across pre-1.0 releases.
 
 
 # ------------------------------------------------------------------------------
-# 1. Peer Wire & DHT Network Settings
+# Peer Wire & DHT Network Settings
 # ------------------------------------------------------------------------------
 [network_config]
 
@@ -30,10 +28,14 @@ dht_port = 9999
 
 # Custom DHT bootstrap router endpoints ("host:port").
 # Leave empty `[]` to use the built-in public bootstrap nodes:
-#   - router.bittorrent.com:6881
-#   - dht.transmissionbt.com:6881
-#   - router.utorrent.com:6881
-#   - dht.aelitis.com:6881
+# 1. "router.bittorrent.com:6881"  => maintained by BitTorrent, Inc.
+# 2. "router.utorrent.com:6881"  => maintained by BitTorrent, Inc.
+# 3. "dht.libtorrent.org:25401" => maintained by libtorrent project (Arvid Norberg)
+# 4. "dht.transmissionbt.com:6881" => maintained by Transmission Project
+# 5. "router.bitcomet.com:6881" => maintained by BitComet Project
+# 6. "dht.aelitis.com:6881" => maintained by Vuze Project
+#
+# adding bootstrap routers will override the default ones.
 dht_bootstrap_routers = []
 
 # Enable or disable BEP 0014 Local Service Discovery (LSD / LPD) over LAN multicast
@@ -44,7 +46,7 @@ lpd_enabled = true
 
 
 # ------------------------------------------------------------------------------
-# 2. Storage Locations & Watch Directories
+# Storage Locations & Watch Directories
 # ------------------------------------------------------------------------------
 # You can define one or more `[[storage_config]]` blocks to organize torrents
 # across multiple drives (e.g. NVMe SSD + secondary HDD).
@@ -96,7 +98,7 @@ watch_directory_max_depth = 3
 
 
 # ------------------------------------------------------------------------------
-# 3. Remote Control Server (REST API & Web UI)
+# Remote Control Server (REST API & Web UI)
 # ------------------------------------------------------------------------------
 # Required for connecting via `hydroxy_rc` (Desktop, Mobile, Web) and `hydroxy_rc_tui`.
 [remote_config]
@@ -126,7 +128,7 @@ password = ""
 
 
 # ------------------------------------------------------------------------------
-# 4. Transfer Queue, Bandwidth & Peer Limits
+# Transfer Queue, Bandwidth & Peer Limits
 # ------------------------------------------------------------------------------
 [limitations]
 

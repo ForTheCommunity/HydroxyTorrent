@@ -376,48 +376,51 @@ impl HydroxyConfig {
 
     /// Configures `HydroxyConfig` to use an isolated profile directory for the standalone
     /// client (falling back to `fallback_root_dir` on mobile platforms like Android/iOS).
+    /// Returns `(config_dir, data_dir)` explicitly so standalone initialization never
+    /// falls back to the daemon's default paths.
     pub fn configure_standalone_profile(
         fallback_root_dir: Option<PathBuf>,
-    ) -> Result<(), ConfigError> {
-        if APP_PATHS_OVERRIDE.get().is_some() {
-            return Ok(());
+    ) -> Result<(PathBuf, PathBuf), ConfigError> {
+        if let Some(existing) = APP_PATHS_OVERRIDE.get() {
+            return Ok((existing.config_dir.clone(), existing.data_dir.clone()));
         }
 
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             if let Some(root) = fallback_root_dir {
-                Self::set_app_dirs(root.join("config"), root);
-                return Ok(());
+                let config_dir = root.join("config");
+                Self::set_app_dirs(config_dir.clone(), root.clone());
+                return Ok((config_dir, root));
             }
         }
 
         if let Some(proj) = ProjectDirs::from("io.gitlab", "ForTheCommunity", "hydroxy_torrent") {
-            Self::set_app_dirs(
-                proj.config_dir().to_path_buf(),
-                proj.data_dir().to_path_buf(),
-            );
-            return Ok(());
+            let config_dir = proj.config_dir().to_path_buf();
+            let data_dir = proj.data_dir().to_path_buf();
+            Self::set_app_dirs(config_dir.clone(), data_dir.clone());
+            return Ok((config_dir, data_dir));
         }
 
         if let Some(root) = fallback_root_dir {
-            Self::set_app_dirs(root.join("config"), root.join("data"));
-            return Ok(());
+            let config_dir = root.join("config");
+            let data_dir = root.join("data");
+            Self::set_app_dirs(config_dir.clone(), data_dir.clone());
+            return Ok((config_dir, data_dir));
         }
 
         Err(ConfigError::Error(
-            "Unable to resolve application directories for Hydroxide.".into(),
+            "Unable to resolve application directories for standalone client.".into(),
         ))
     }
 
     /// Initializes configuration for the standalone client, generating
-    /// cross-platform default paths and non-conflicting ports on first run.
+    /// cross-platform default paths on first run.
     pub fn init_standalone(
         fallback_root_dir: Option<PathBuf>,
         default_download_dir: Option<PathBuf>,
     ) -> Result<Self, ConfigError> {
-        Self::configure_standalone_profile(fallback_root_dir)?;
+        let (config_dir, data_dir) = Self::configure_standalone_profile(fallback_root_dir)?;
 
-        let config_dir = Self::config_dir()?;
         if !path_exists_compat(&config_dir) {
             create_dir_all_compat(&config_dir).map_err(|e| {
                 ConfigError::Error(format!("Failed to create config directory: {}", e))
@@ -426,7 +429,6 @@ impl HydroxyConfig {
 
         let config_file = config_dir.join("hydroxy_config.toml");
         if !path_exists_compat(&config_file) {
-            let data_dir = Self::data_dir()?;
             let watch_dir = data_dir.join("dottorrents");
             let download_dir = default_download_dir
                 .clone()
@@ -456,35 +458,17 @@ impl HydroxyConfig {
             let plain_password = auth::generate_random_password(16);
             let hashed_password = auth::hash_password(&plain_password);
 
-            let initial_cfg = HydroxyConfig {
-                network_config: NetworkConfig {
-                    listen_address: "0.0.0.0".parse().unwrap(),
-                    listen_port: 10999,
-                    dht_enabled: true,
-                    dht_port: 10999,
-                    dht_bootstrap_routers: Vec::new(),
-                    lpd_enabled: true,
-                },
-                limitations: Limitations::default(),
-                storage_config: vec![StorageConfig {
-                    name: "default".to_string(),
-                    watch_directory: watch_dir.to_string_lossy().to_string(),
-                    download_directory: download_dir.to_string_lossy().to_string(),
-                    temp_directory: None,
-                    reflection: false,
-                    watch_directory_max_depth: 3,
-                    max_active_downloads: None,
-                }],
-                remote_config: RemoteConfig {
-                    rpc_enabled: false,
-                    web_ui_enabled: false,
-                    listen_address: "127.0.0.1".parse().unwrap(),
-                    listen_port: 10001,
-                    username: default_username,
-                    password: hashed_password,
-                },
-                newly_generated_credentials: None,
-            };
+            let mut initial_cfg: HydroxyConfig = toml::from_str(Self::default())
+                .map_err(|e| ConfigError::Error(e.to_string()))?;
+
+            if let Some(default_storage) = initial_cfg.storage_config.first_mut() {
+                default_storage.watch_directory = watch_dir.to_string_lossy().to_string();
+                default_storage.download_directory = download_dir.to_string_lossy().to_string();
+            }
+            initial_cfg.remote_config.rpc_enabled = false;
+            initial_cfg.remote_config.web_ui_enabled = false;
+            initial_cfg.remote_config.username = default_username;
+            initial_cfg.remote_config.password = hashed_password;
 
             let serialized = toml::to_string_pretty(&initial_cfg)
                 .map_err(|e| ConfigError::Error(e.to_string()))?;
@@ -556,7 +540,7 @@ impl HydroxyConfig {
     }
 
     pub fn project_dirs() -> Result<ProjectDirs, ConfigError> {
-        ProjectDirs::from("org", "forthecommunity", "hydroxy_torrent").ok_or_else(|| {
+        ProjectDirs::from("io.gitlab", "ForTheCommunity", "hydroxy_daemon").ok_or_else(|| {
             ConfigError::Error(
                 "No valid home directory path could be retrieved from the operating system.".into(),
             )
