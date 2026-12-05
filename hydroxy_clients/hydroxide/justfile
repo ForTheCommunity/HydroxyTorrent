@@ -37,3 +37,20 @@ clean:
 # For Building Android Apk.
 build_android_apk:
     clear ; flutter build apk --release
+
+
+# Build AppImage
+build_appimage:
+    export APP_NAME=$(grep 'name:' pubspec.yaml | head -1 | awk '{print $2}' | sed 's/-/_/g' | sed 's/\r//g')
+    export APPIMAGE_VERSION=$(grep 'version:' pubspec.yaml | head -1 | awk '{print $2}' | cut -d'+' -f1 | sed 's/\r//g')
+    export NEW_APPIMAGE_NAME="${APP_NAME}_${APPIMAGE_VERSION}_x86_64_linux.AppImage"
+    export APPIMAGE_CHECKSUM_FILENAME="AppImage_sha256_Checksum.txt"
+    wget -P build_deps_dir -nc https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+    chmod +x build_deps_dir/appimagetool-x86_64.AppImage
+    flutter config --enable-linux-desktop
+    flutter pub get
+    flutter build linux --release
+    mkdir -p appimage/AppDir/usr/bin
+    cp -r build/linux/x64/release/bundle/* appimage/AppDir/usr/bin/
+    chmod +x appimage/AppDir/AppRun
+    ARCH=x86_64 ./build_deps_dir/appimagetool-x86_64.AppImage appimage/AppDir $NEW_APPIMAGE_NAME

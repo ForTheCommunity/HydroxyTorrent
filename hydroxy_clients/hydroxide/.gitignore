@@ -46,3 +46,12 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+
+
+# Custom Ignores
+android/.kotlin/sessions/kotlin-compiler-*.salive
+*.freezed.dart
+*.g.dart
+build_deps_dir
+*.AppImage

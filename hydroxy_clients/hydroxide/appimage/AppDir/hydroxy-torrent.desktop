@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.1
+Type=Application
+Terminal=false
+Name=Hydroxy Torrent
+Exec=hydroxy_torrent %u
+Icon=icon
+Categories=Utility;
