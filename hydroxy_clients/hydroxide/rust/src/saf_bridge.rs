@@ -1,6 +1,6 @@
 // hydroxy_storage_io can only write to an already-open file descriptor.
 // it cannot open SD Card files by itself on Android,
-// so engine.rs is the bridge that asks Android/Kotlin to open
+// so saf_bridge.rs is the bridge that asks Android/Kotlin to open
 // the file and hand the unlocked file descriptor back to Rust.
 //
 // # Right now ("All Files Access") :

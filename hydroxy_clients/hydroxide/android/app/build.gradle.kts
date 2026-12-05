@@ -7,7 +7,8 @@ plugins {
 android {
     namespace = "io.gitlab.ForTheCommunity.hydroxy_torrent"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // ndkVersion = flutter.ndkVersion
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -15,27 +16,41 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "io.gitlab.ForTheCommunity.hydroxy_torrent"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            keyAlias = System.getenv("FTC_HYDROXY_TORRENT_KEY_ALIAS") ?: "lumo"
+            keyPassword = System.getenv("FTC_HYDROXY_TORRENT_KEY_PASSWORD")
+            storeFile = System.getenv("FTC_HYDROXY_TORRENT_KEYSTORE_PATH")?.let { file(it) }
+            storePassword = System.getenv("FTC_HYDROXY_TORRENT_STORE_PASSWORD")
+           }
+       }
+
+
     buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+
+        debug {
             signingConfig = signingConfigs.getByName("debug")
         }
+
+        release {
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
+
+    dependenciesInfo {
+            // Disables dependency metadata when building APKs.
+            includeInApk = false
+            // Disables dependency metadata when building Android App Bundles.
+            includeInBundle = false
+    }
+
 }
 
 kotlin {
@@ -46,4 +61,20 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+val abiCodes = mapOf("x86_64" to 1, "armeabi-v7a" to 2, "arm64-v8a" to 3)
+android.applicationVariants.configureEach {
+    val variant = this
+    variant.outputs.forEach { output ->
+        val abiVersionCode = abiCodes[output.filters.find { it.filterType == "ABI" }?.identifier]
+        if (abiVersionCode != null) {
+            (output as ApkVariantOutputImpl).versionCodeOverride = variant.versionCode * 100 + abiVersionCode
+        }
+    }
+}
+
+
+dependencies {
+    implementation("androidx.documentfile:documentfile:1.0.1")
 }
