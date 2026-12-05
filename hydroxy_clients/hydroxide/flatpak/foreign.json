@@ -1,10 +1,11 @@
 {
     "rust_lib": {
         "cargo_locks": [
-            "hydroxy_clients/hydroxide/rust"
+            "."
         ],
         "extra_pubspecs": [
-            "hydroxy_clients/hydroxide/rust_builder/cargokit/build_tool"
+            "hydroxy_clients/hydroxide/rust_builder/cargokit/build_tool",
+            "hydroxy_cui"
         ],
         "manifest": {
             "sources": [

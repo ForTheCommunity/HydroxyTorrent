@@ -36,6 +36,7 @@ modules:
         mkdir -p /run/build/hydroxy_torrent/bin
         install -Dm755 flatpak/fake_rustup.sh /run/build/hydroxy_torrent/bin/rustup
         ln -sf /usr/lib/sdk/rust-stable/bin/cargo /run/build/hydroxy_torrent/bin/cargo
+        (cd ../../hydroxy_cui && flutter pub get --offline && dart run build_runner build --delete-conflicting-outputs)
         flutter build linux --release --no-pub -v
         mkdir -p /app/share/io.gitlab.ForTheCommunity.hydroxy_torrent
         cp -r $BUNDLE_PATH/* /app/share/io.gitlab.ForTheCommunity.hydroxy_torrent/
