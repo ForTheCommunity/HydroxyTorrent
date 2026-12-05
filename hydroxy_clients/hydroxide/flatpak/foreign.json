@@ -1,17 +1,17 @@
 {
     "rust_lib": {
         "cargo_locks": [
-            "rust"
+            "hydroxy_clients/hydroxide/rust"
         ],
         "extra_pubspecs": [
-            "rust_builder/cargokit/build_tool"
+            "hydroxy_clients/hydroxide/rust_builder/cargokit/build_tool"
         ],
         "manifest": {
             "sources": [
                 {
                     "type": "patch",
                     "path": "cargokit/run_build_tool.sh.patch",
-                    "dest": "rust_builder/cargokit"
+                    "dest": "hydroxy_clients/hydroxide/rust_builder/cargokit"
                 }
             ]
         }
