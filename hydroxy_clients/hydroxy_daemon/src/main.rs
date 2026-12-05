@@ -30,6 +30,7 @@ impl RotatingLogWriter {
         if let Ok(meta) = std::fs::metadata(path) {
             if meta.len() > 0 {
                 let backup = path.with_extension("log.1");
+                let _ = std::fs::remove_file(&backup);
                 let _ = std::fs::rename(path, backup);
             }
         }
@@ -65,6 +66,7 @@ impl RotatingLogWriter {
         if state.bytes_written + (buf.len() as u64) > MAX_LOG_FILE_SIZE {
             let _ = state.file.flush();
             let backup = state.path.with_extension("log.1");
+            let _ = std::fs::remove_file(&backup);
             let _ = std::fs::rename(&state.path, backup);
             if let Ok(new_file) = OpenOptions::new()
                 .create(true)
@@ -284,6 +286,17 @@ fn main() {
             {
                 use std::os::unix::process::CommandExt;
                 cmd.process_group(0);
+            }
+
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                // DETACHED_PROCESS (0x00000008) | CREATE_NO_WINDOW (0x08000000)
+                // Detaches the background daemon from the parent console so closing
+                // cmd/PowerShell does not terminate the daemon.
+                const DETACHED_PROCESS: u32 = 0x0000_0008;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                cmd.creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW);
             }
 
             match cmd.spawn() {

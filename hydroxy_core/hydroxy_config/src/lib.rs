@@ -237,6 +237,54 @@ fn write_bytes_compat(path: &std::path::Path, data: &[u8]) -> std::io::Result<()
     }
 }
 
+fn escape_toml_basic_string(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Replaces the first `watch_directory = "..."` and `download_directory = "..."`
+/// entries inside `[[storage_config]]` while preserving all TOML comments.
+fn update_default_storage_paths_in_toml(
+    toml_content: &str,
+    watch_dir: &str,
+    download_dir: &str,
+) -> String {
+    let mut in_storage = false;
+    let mut updated_watch = false;
+    let mut updated_download = false;
+    let mut out_lines: Vec<String> = Vec::new();
+
+    for line in toml_content.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_storage = trimmed == "[[storage_config]]";
+        }
+
+        if in_storage && !updated_watch && trimmed.starts_with("watch_directory") && trimmed.contains('=') {
+            out_lines.push(format!(
+                "watch_directory = \"{}\"",
+                escape_toml_basic_string(watch_dir)
+            ));
+            updated_watch = true;
+            continue;
+        }
+        if in_storage && !updated_download && trimmed.starts_with("download_directory") && trimmed.contains('=') {
+            out_lines.push(format!(
+                "download_directory = \"{}\"",
+                escape_toml_basic_string(download_dir)
+            ));
+            updated_download = true;
+            continue;
+        }
+        out_lines.push(line.to_string());
+    }
+
+    let mut result = out_lines.join("\n");
+    if toml_content.ends_with('\n') {
+        result.push('\n');
+    }
+    result
+}
+
 impl HydroxyConfig {
     fn default() -> &'static str {
         let default_config_str = include_str!("../hydroxy_config.toml");
@@ -256,13 +304,27 @@ impl HydroxyConfig {
         let config_file = config_dir.join(config_file_name);
 
         if !path_exists_compat(&config_file) {
-            // First start: generate default username and a secure random password (qBittorrent style)
+            // First start: generate default username, secure random password, and
+            // OS-native watch/download directories (works on Linux, macOS, and Windows).
             let default_username = "admin".to_string();
             let plain_password = auth::generate_random_password(16);
             let hashed_password = auth::hash_password(&plain_password);
 
-            let initial_toml = auth::update_credentials_in_toml_content(
+            let data_dir = Self::data_dir()?;
+            let watch_dir = data_dir.join("dottorrents");
+            let download_dir = UserDirs::new()
+                .and_then(|u| u.download_dir().map(|d| d.join("Hydroxy Torrent")))
+                .unwrap_or_else(|| data_dir.join("downloads"));
+            let _ = create_dir_all_compat(&watch_dir.join("General"));
+            let _ = create_dir_all_compat(&download_dir);
+
+            let with_paths = update_default_storage_paths_in_toml(
                 Self::default(),
+                &watch_dir.to_string_lossy(),
+                &download_dir.to_string_lossy(),
+            );
+            let initial_toml = auth::update_credentials_in_toml_content(
+                &with_paths,
                 &default_username,
                 &hashed_password,
             );
@@ -556,7 +618,31 @@ mod tests {
     #[test]
     fn test_config_file_path() {
         let path = HydroxyConfig::config_file_path().expect("Failed to get config path");
+        assert_eq!(
+            path.file_name().and_then(|n| n.to_str()),
+            Some("hydroxy_config.toml")
+        );
+        #[cfg(target_os = "linux")]
         assert!(path.ends_with(".config/hydroxy_daemon/hydroxy_config.toml"));
+    }
+
+    #[test]
+    fn test_update_default_storage_paths_windows_and_unix() {
+        let updated = update_default_storage_paths_in_toml(
+            HydroxyConfig::default(),
+            r"C:\Users\alice\AppData\Roaming\ForTheCommunity\hydroxy_daemon\data\dottorrents",
+            r"C:\Users\alice\Downloads\Hydroxy Torrent",
+        );
+        let parsed: HydroxyConfig =
+            toml::from_str(&updated).expect("Windows-escaped TOML should parse cleanly");
+        assert_eq!(
+            parsed.storage_config[0].watch_directory,
+            r"C:\Users\alice\AppData\Roaming\ForTheCommunity\hydroxy_daemon\data\dottorrents"
+        );
+        assert_eq!(
+            parsed.storage_config[0].download_directory,
+            r"C:\Users\alice\Downloads\Hydroxy Torrent"
+        );
     }
 
     #[test]
