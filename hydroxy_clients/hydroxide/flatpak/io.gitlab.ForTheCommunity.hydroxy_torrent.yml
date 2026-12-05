@@ -49,6 +49,9 @@ modules:
 
         ln -sf /usr/lib/sdk/rust-stable/bin/cargo /run/build/hydroxy_torrent/bin/cargo
 
+        (cd ../../hydroxy_cui && flutter pub get --offline && dart run build_runner
+        build --delete-conflicting-outputs)
+
         flutter build linux --release --no-pub -v
 
         mkdir -p /app/share/io.gitlab.ForTheCommunity.hydroxy_torrent
@@ -79,7 +82,7 @@ modules:
     sources:
       - type: git
         url: https://gitlab.com/ForTheCommunity/hydroxy_torrent.git
-        commit: 7d7a988115ca566bf3d5bdac2c45dfc9d051098c
+        commit: d005263be8750ed406e16a6d1cd6c415362ea48c
       - generated/sources/cargo.json
       - generated/sources/pubspec.json
     modules:
