@@ -16,6 +16,7 @@ finish-args:
 modules:
   - name: hydroxy_torrent
     buildsystem: simple
+    subdir: hydroxy_clients/hydroxide
     build-options:
       arch:
         x86_64:
@@ -32,7 +33,6 @@ modules:
     build-commands:
       - |
         set -e
-        cd hydroxy_clients/hydroxide
         mkdir -p /run/build/hydroxy_torrent/bin
         install -Dm755 flatpak/fake_rustup.sh /run/build/hydroxy_torrent/bin/rustup
         ln -sf /usr/lib/sdk/rust-stable/bin/cargo /run/build/hydroxy_torrent/bin/cargo
