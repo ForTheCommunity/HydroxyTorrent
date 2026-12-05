@@ -25,10 +25,10 @@ android {
 
     signingConfigs {
         create("release") {
-            keyAlias = System.getenv("FTC_HYDROXY_TORRENT_KEY_ALIAS") ?: "lumo"
-            keyPassword = System.getenv("FTC_HYDROXY_TORRENT_KEY_PASSWORD")
-            storeFile = System.getenv("FTC_HYDROXY_TORRENT_KEYSTORE_PATH")?.let { file(it) }
-            storePassword = System.getenv("FTC_HYDROXY_TORRENT_STORE_PASSWORD")
+            keyAlias = System.getenv("FTC_HYDROXY_APK_KEY_ALIAS") ?: "lumo"
+            keyPassword = System.getenv("FTC_HYDROXY_APK_KEY_PASSWORD")
+            storeFile = System.getenv("FTC_HYDROXY_APK_KEYSTORE_PATH")?.let { file(it) }
+            storePassword = System.getenv("FTC_HYDROXY_APK_STORE_PASSWORD")
            }
        }
 
