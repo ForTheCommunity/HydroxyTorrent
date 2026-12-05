@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.gitlab.ForTheCommunity.hydroxy_torrent</id>
+
+  <name>Hydroxy Torrent</name>
+  <developer id="io.gitlab.ForTheCommunity">
+    <name>ForTheCommunity</name>
+  </developer>
+  <summary>A Universal, Cross Platform BitTorrent Client.</summary>
+
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Unlicense</project_license>
+
+  <url type="homepage">https://github.com/ForTheCommunity/hydroxy_torrent</url>
+  <url type="vcs-browser">https://github.com/ForTheCommunity/hydroxy_torrent</url>
+  <url type="bugtracker">https://github.com/ForTheCommunity/hydroxy_torrent/issues/1</url>
+  <url type="contribute">https://gitlab.com/ForTheCommunity/hydroxy_torrent/-/blob/main/CONTRIBUTING.md</url>
+  <url type="help">https://gitlab.com/ForTheCommunity/hydroxy_torrent#support</url>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+
+  <description>
+    <p>
+        Hydroxy Torrent is a BitTorrent Client and Protocol Implementation
+        that works on all major platforms (Android, Windows, Linux).
+    </p>
+    <p>
+      What you get from the Hydroxy Suite:
+    </p>
+    <ul>
+      <li>Hydroxide: Standalone BitTorrent GUI client for Linux, Windows, and Android.</li>
+      <li>Hydroxy Daemon: Headless background BitTorrent daemon for servers and desktops (Linux, Windows, and macOS).</li>
+      <li>Hydroxy RC: Remote GUI controller and Web UI for managing a Hydroxy Daemon from Android, Windows, Linux, or any browser.</li>
+      <li>Hydroxy RC TUI: Lightweight terminal user interface for controlling a Hydroxy Daemon.</li>
+    </ul>
+    <p>
+      Features:
+    </p>
+    <ul>
+      <li>High-Performance Rust Core: Built on an asynchronous Rust (Tokio) BitTorrent engine.</li>
+      <li>Extensive BitTorrent Protocol Support: DHT (IPv4 &amp; IPv6), Peer Exchange (PEX), Local Peer Discovery (LPD/LSD), Fast Extension, Multitracker Metadata, UDP &amp; WebSocket Trackers, WebSeed (HTTP/FTP), Private Torrents, and Tracker Scrape.</li>
+      <li>Full Torrent Control: Add .torrent files, pause, resume, recheck, reannounce, remove torrents (with optional file deletion), and enable sequential downloading.</li>
+      <li>Storage Targets &amp; Categories: Organize downloads across multiple storage paths and custom categories.</li>
+      <li>Real-Time Monitoring &amp; Logs: View live torrent details, system resource stats, and built-in log viewers.</li>
+      <li>Multiple Themes: Built-in Dark, Light, Nord, Dracula, and Matrix themes.</li>
+      <li>Modular &amp; Cross-Platform: Use as a standalone client or pair the headless daemon with GUI, Web, and TUI remote controllers.</li>
+    </ul>
+  </description>
+
+  <content_rating type="oars-1.1" />
+
+  <launchable type="desktop-id">io.gitlab.ForTheCommunity.hydroxy_torrent.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <image type="source">https://gitlab.com/ForTheCommunity/torrentsdigger/-/raw/7da481339c66b5c44fbe3ff3a006edf2b991ecb7/flatpak/screenshots/screenshot_1.png</image>
+      <caption>Main Screen</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source">https://gitlab.com/ForTheCommunity/torrentsdigger/-/raw/7da481339c66b5c44fbe3ff3a006edf2b991ecb7/flatpak/screenshots/screenshot_2.png</image>
+      <caption>Bookmarks Screen</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source">https://gitlab.com/ForTheCommunity/torrentsdigger/-/raw/7da481339c66b5c44fbe3ff3a006edf2b991ecb7/flatpak/screenshots/screenshot_3.png</image>
+      <caption>Custom Listings Screen</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source">https://gitlab.com/ForTheCommunity/torrentsdigger/-/raw/7da481339c66b5c44fbe3ff3a006edf2b991ecb7/flatpak/screenshots/screenshot_4.png</image>
+      <caption>Settings Screen</caption>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="1.3.0" date="2026-11-08">
+      <url type="details">https://gitlab.com/ForTheCommunity/torrentsdigger/-/blob/main/CHANGELOG.md</url>
+    </release>
+  </releases>
+  <update_contact>contact@shaswotdhungana.com.np</update_contact>
+  <keywords>
+    <keyword>Torrent</keyword>
+    <keyword>Bittorrent</keyword>
+    <keyword>Magnet</keyword>
+  </keywords>
+</component>
