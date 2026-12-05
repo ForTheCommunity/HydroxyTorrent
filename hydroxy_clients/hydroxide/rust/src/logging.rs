@@ -22,12 +22,7 @@ pub struct RotatingLogWriter {
 impl RotatingLogWriter {
     pub fn open(path: &Path) -> std::io::Result<Self> {
         let file = if android_saf::is_saf_path_ref(path) {
-            android_saf::open_saf_file_with_options(
-                &path.to_string_lossy(),
-                true,
-                true,
-                true,
-            )?
+            android_saf::open_saf_file_with_options(&path.to_string_lossy(), true, true, true)?
         } else {
             if let Ok(meta) = std::fs::metadata(path)
                 && meta.len() > 0

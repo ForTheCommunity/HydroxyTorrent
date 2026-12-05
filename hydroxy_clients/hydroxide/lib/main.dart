@@ -1,26 +1,40 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:hydroxy_torrent/src/rust/api/simple.dart';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:hydroxy_torrent/app/hydroxide_app.dart';
+import 'package:hydroxy_torrent/backend/rust_engine_backend.dart';
+import 'package:hydroxy_torrent/bootstrap/android_storage_bootstrap.dart';
 import 'package:hydroxy_torrent/src/rust/frb_generated.dart';
+import 'package:hydroxy_torrent/ui/android_storage_setup/android_storage_bootstrap_app.dart';
 
 Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
-  runApp(const MyApp());
-}
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      home: Scaffold(
-        appBar: AppBar(title: const Text('flutter_rust_bridge quickstart')),
-        body: Center(
-          child: Text(
-            'Action: Call Rust `greet("Tom")`\nResult: `${greet(name: "Tom")}`',
-          ),
+  if (Platform.isAndroid) {
+    final status = await checkAndroidStorageBootstrap();
+    if (!status.isReady) {
+      runApp(
+        AndroidStorageBootstrapApp(
+          initialHasAccess: status.hasAllFilesAccess,
+          missingRootWarning: status.missingRootWarning,
         ),
-      ),
+      );
+      return;
+    }
+
+    final backend = RustEngineBackend();
+    await backend.initialize(
+      customRootDir: status.rootDir,
+      customDownloadDir: status.downloadDir,
+      safTreeUri: status.safTreeUri,
     );
+    runApp(HydroxideApp(backend: backend));
+    return;
   }
+
+  final backend = RustEngineBackend();
+  await backend.initialize();
+
+  runApp(HydroxideApp(backend: backend));
 }
