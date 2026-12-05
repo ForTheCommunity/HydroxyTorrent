@@ -391,7 +391,7 @@ impl HydroxyConfig {
             }
         }
 
-        if let Some(proj) = ProjectDirs::from("org", "forthecommunity", "hydroxide") {
+        if let Some(proj) = ProjectDirs::from("io.gitlab", "ForTheCommunity", "hydroxy_torrent") {
             Self::set_app_dirs(
                 proj.config_dir().to_path_buf(),
                 proj.data_dir().to_path_buf(),
