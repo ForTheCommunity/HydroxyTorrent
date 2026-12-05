@@ -52,3 +52,5 @@ app.*.map.json
 android/.kotlin/sessions/kotlin-compiler-*.salive
 *.freezed.dart
 *.g.dart
+build_deps_dir
+*.AppImage

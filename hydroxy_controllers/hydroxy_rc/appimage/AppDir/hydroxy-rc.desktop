@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.1
+Type=Application
+Terminal=false
+Name=Hydroxy RC
+Exec=hydroxy_rc %u
+Icon=icon
+Categories=Utility;
