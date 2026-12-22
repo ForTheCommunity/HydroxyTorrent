@@ -5,7 +5,7 @@ const String darkThemeCode = 'dark';
 
 class DarkTheme extends AppTheme {
   @override
-  String get themeName => 'Hydroxy Dark';
+  String get themeName => 'Dark';
   @override
   String get themeCode => darkThemeCode;
   @override

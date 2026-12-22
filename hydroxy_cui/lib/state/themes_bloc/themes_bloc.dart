@@ -5,12 +5,14 @@ import 'package:hydroxy_cui/themes/dracula_theme.dart';
 import 'package:hydroxy_cui/themes/light_theme.dart';
 import 'package:hydroxy_cui/themes/matrix_theme.dart';
 import 'package:hydroxy_cui/themes/nord_theme.dart';
+import 'package:hydroxy_cui/themes/pure_black_theme.dart';
 
 part 'themes_event.dart';
 part 'themes_state.dart';
 
 class ThemesBloc extends Bloc<ThemesEvent, ThemesState> {
   static final List<AppTheme> availableThemes = [
+    PureBlackTheme(),
     DarkTheme(),
     MatrixTheme(),
     NordTheme(),
@@ -22,10 +24,10 @@ class ThemesBloc extends Bloc<ThemesEvent, ThemesState> {
     for (final theme in availableThemes) {
       if (theme.themeCode == code) return theme;
     }
-    return DarkTheme();
+    return PureBlackTheme();
   }
 
-  ThemesBloc() : super(ThemesState.fromTheme(DarkTheme())) {
+  ThemesBloc() : super(ThemesState.fromTheme(PureBlackTheme())) {
     on<ChangeThemeEvent>((event, emit) {
       emit(ThemesState.fromTheme(event.appTheme));
     });

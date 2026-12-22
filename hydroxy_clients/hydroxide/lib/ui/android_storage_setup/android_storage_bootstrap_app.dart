@@ -174,7 +174,7 @@ class _AndroidStorageBootstrapAppState
       return HydroxideApp(backend: _readyBackend!);
     }
 
-    final dark = DarkTheme();
+    final dark = PureBlackTheme();
     return MaterialApp(
       title: 'Hydroxide',
       theme: dark.toThemeData(),

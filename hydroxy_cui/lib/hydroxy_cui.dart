@@ -13,6 +13,7 @@ export 'themes/dracula_theme.dart';
 export 'themes/light_theme.dart';
 export 'themes/matrix_theme.dart';
 export 'themes/nord_theme.dart';
+export 'themes/pure_black_theme.dart';
 export 'ui/screens/main_content/models/torrent_item.dart';
 export 'ui/screens/main_content/models/torrent_structure_ext.dart';
 export 'ui/screens/main_content/torrent_dashboard_screen.dart';
