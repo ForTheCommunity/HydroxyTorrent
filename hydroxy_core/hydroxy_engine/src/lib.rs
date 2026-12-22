@@ -12,6 +12,7 @@ use crate::stats::stats_registry::StatsRegistry;
 pub mod control;
 mod errors;
 pub mod fast_ext;
+pub mod geo_ip;
 pub mod log_broadcast;
 pub mod lpd;
 mod manager;
@@ -50,6 +51,9 @@ impl HydroxyEngine {
 
         let listen_address = config.network_config.listen_address;
         let listen_port = config.network_config.listen_port;
+
+        // Load or fetch GeoIP country database in the background (non-blocking)
+        geoip::init_background();
 
         let inbound_registry = Arc::new(InboundTorrentRegistry::new());
         if let Err(e) =
@@ -108,8 +112,7 @@ impl HydroxyEngine {
                     let dht_stats_handle = handle.clone();
                     let shutdown_notify = control_registry.shutdown_notify();
                     tokio::spawn(async move {
-                        let mut interval =
-                            tokio::time::interval(std::time::Duration::from_secs(1));
+                        let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
                         loop {
                             tokio::select! {
                                 _ = shutdown_notify.notified() => {
