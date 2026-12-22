@@ -7,6 +7,8 @@ use std::{
 use serde::Serialize;
 use tokio::time::Instant;
 
+use crate::geo_ip::lookup_country_code;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StorageTargetSnapshot {
     pub name: String,
@@ -30,6 +32,7 @@ pub struct PeerStats {
     pub ip_addr: IpAddr,
     pub port: u16,
     pub client_id: String,
+    pub country_code: Option<String>,
     pub is_webseed: bool,
     pub state: PeerConnectionState,
     pub downloaded_bytes: u64,
@@ -76,10 +79,12 @@ impl PeerStats {
         initial_state: PeerConnectionState,
     ) -> Self {
         let now = Instant::now();
+        let country_code = lookup_country_code(ip_addr);
         Self {
             ip_addr,
             port,
             client_id,
+            country_code,
             is_webseed,
             state: initial_state,
             downloaded_bytes: 0,
@@ -98,6 +103,10 @@ impl PeerStats {
             ip_addr: self.ip_addr,
             port: self.port,
             client_id: self.client_id.clone(),
+            country_code: self
+                .country_code
+                .clone()
+                .or_else(|| lookup_country_code(self.ip_addr)),
             state: self.state.clone(),
             downloaded_bytes: self.downloaded_bytes,
             uploaded_bytes: self.uploaded_bytes,
@@ -327,6 +336,7 @@ pub struct PeerStatsSnapshot {
     pub ip_addr: IpAddr,
     pub port: u16,
     pub client_id: String,
+    pub country_code: Option<String>,
     pub state: PeerConnectionState,
     pub downloaded_bytes: u64,
     pub uploaded_bytes: u64,

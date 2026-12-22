@@ -53,7 +53,7 @@ impl HydroxyEngine {
         let listen_port = config.network_config.listen_port;
 
         // Load or fetch GeoIP country database in the background (non-blocking)
-        geoip::init_background();
+        geo_ip::init_background();
 
         let inbound_registry = Arc::new(InboundTorrentRegistry::new());
         if let Err(e) =
