@@ -363,7 +363,15 @@ impl Manager {
                                         .unwrap_or(false)
                             });
                             if has_torrent_file {
-                                let _ = tokio::fs::remove_file(&entry.path).await;
+                                if android_saf::is_saf_path_ref(&entry.path) {
+                                    let p = entry.path.to_string_lossy().to_string();
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        let _ = android_saf::saf_delete(&p);
+                                    })
+                                    .await;
+                                } else {
+                                    let _ = tokio::fs::remove_file(&entry.path).await;
+                                }
                                 continue;
                             }
 

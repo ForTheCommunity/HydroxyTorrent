@@ -49,6 +49,18 @@ enum SpawnPeerOutcome {
     Banned,
 }
 
+async fn persist_magnet_stub(path: &std::path::Path, content: String) {
+    if android_saf::is_saf_path_ref(path) {
+        let path_str = path.to_string_lossy().to_string();
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = android_saf::saf_write_bytes(&path_str, content.as_bytes());
+        })
+        .await;
+    } else {
+        let _ = tokio::fs::write(path, content).await;
+    }
+}
+
 pub struct TorrentTask {
     pub storage: String,
     pub final_dir: String,
@@ -358,7 +370,7 @@ impl TorrentTask {
                         TorrentCommand::Pause => {
                             is_paused = true;
                             spec.paused = true;
-                            let _ = tokio::fs::write(&magnet_stub_path, spec.to_file_content()).await;
+                            persist_magnet_stub(&magnet_stub_path, spec.to_file_content()).await;
                             worker_set.shutdown().await;
                             if let Some(ref lpd) = self.lpd_handle {
                                 lpd.unregister_swarm(&info_hash).await;
@@ -372,7 +384,7 @@ impl TorrentTask {
                         TorrentCommand::Resume => {
                             is_paused = false;
                             spec.paused = false;
-                            let _ = tokio::fs::write(&magnet_stub_path, spec.to_file_content()).await;
+                            persist_magnet_stub(&magnet_stub_path, spec.to_file_content()).await;
                             self.stats_registry
                                 .set_status(&info_hash_sha1, Some("fetching_metadata".to_string()));
                             if let Some(ref lpd) = self.lpd_handle {
@@ -436,7 +448,7 @@ impl TorrentTask {
                         TorrentCommand::SetSequential(val) => {
                             spec.sequential = val;
                             self.stats_registry.set_sequential(&info_hash_sha1, val);
-                            let _ = tokio::fs::write(&magnet_stub_path, spec.to_file_content()).await;
+                            persist_magnet_stub(&magnet_stub_path, spec.to_file_content()).await;
                         }
                         TorrentCommand::Reannounce => {
                             if !is_paused {
@@ -622,19 +634,69 @@ impl TorrentTask {
         };
 
         // Persist synthesized `.torrent` into `<watch_directory>/<category>/<name>.torrent`
-        let _ = tokio::fs::create_dir_all(&watch_category_dir).await;
         let stem =
             hydroxy_utils::magnet::sanitize_filename_stem(&torrent_info.info.name, &info_hash_sha1);
         let torrent_path = watch_category_dir.join(format!("{}.torrent", stem));
-        let tmp_torrent_path = watch_category_dir.join(format!(".{}.torrent.tmp", info_hash_sha1));
-        if tokio::fs::write(&tmp_torrent_path, &torrent_bytes)
-            .await
-            .is_ok()
-        {
-            let _ = tokio::fs::rename(&tmp_torrent_path, &torrent_path).await;
-        }
-        if magnet_stub_path.exists() {
-            let _ = tokio::fs::remove_file(&magnet_stub_path).await;
+
+        if android_saf::is_saf_path_ref(&watch_category_dir) {
+            let dir_str = watch_category_dir.to_string_lossy().to_string();
+            let torrent_path_str = torrent_path.to_string_lossy().to_string();
+            let stub_str = magnet_stub_path.to_string_lossy().to_string();
+            let is_stub_saf = android_saf::is_saf_path_ref(&magnet_stub_path);
+            let bytes = torrent_bytes;
+            let info_hash_log = info_hash_sha1.clone();
+
+            let persist_res = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+                android_saf::saf_mkdirs(&dir_str)?;
+                android_saf::saf_write_bytes(&torrent_path_str, &bytes)?;
+                if is_stub_saf {
+                    if let Err(e) = android_saf::saf_delete(&stub_str) {
+                        warn!(
+                            target: "major",
+                            "Failed to delete SAF .magnet stub '{}' after metadata fetch ({}): {}",
+                            stub_str, info_hash_log, e
+                        );
+                    }
+                }
+                Ok(())
+            })
+            .await;
+
+            match persist_res {
+                Ok(Ok(())) => {
+                    if !android_saf::is_saf_path_ref(&magnet_stub_path) && magnet_stub_path.exists()
+                    {
+                        let _ = tokio::fs::remove_file(&magnet_stub_path).await;
+                    }
+                }
+                Ok(Err(e)) => {
+                    warn!(
+                        target: "major",
+                        "Failed to persist synthesized SAF .torrent {:?} for {}: {}",
+                        torrent_path, info_hash_sha1, e
+                    );
+                }
+                Err(e) => {
+                    warn!(
+                        target: "major",
+                        "SAF .torrent persistence task failed for {}: {}",
+                        info_hash_sha1, e
+                    );
+                }
+            }
+        } else {
+            let _ = tokio::fs::create_dir_all(&watch_category_dir).await;
+            let tmp_torrent_path =
+                watch_category_dir.join(format!(".{}.torrent.tmp", info_hash_sha1));
+            if tokio::fs::write(&tmp_torrent_path, &torrent_bytes)
+                .await
+                .is_ok()
+            {
+                let _ = tokio::fs::rename(&tmp_torrent_path, &torrent_path).await;
+            }
+            if magnet_stub_path.exists() {
+                let _ = tokio::fs::remove_file(&magnet_stub_path).await;
+            }
         }
 
         // Pre-seed `.hot_state` if user set sequential or paused during metadata phase
