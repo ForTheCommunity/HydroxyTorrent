@@ -73,6 +73,9 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.0-beta.5" date="2026-12-22" type="development">
+      <url type="details">https://gitlab.com/ForTheCommunity/Hydroxy_Torrent/-/blob/main/CHANGELOG.md</url>
+    </release>
     <release version="0.1.0-beta.4" date="2026-12-12" type="development">
       <url type="details">https://gitlab.com/ForTheCommunity/Hydroxy_Torrent/-/blob/main/CHANGELOG.md</url>
     </release>

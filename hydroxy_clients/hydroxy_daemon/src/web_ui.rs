@@ -31,7 +31,7 @@ pub async fn ensure_web_ui_installed() {
         return;
     }
 
-    let archive_name = format!("hydroxy_rc_{}_web_ui.tar.gz", DAEMON_VERSION);
+    let archive_name = "hydroxy_rc_web_ui.tar.gz";
     let url = format!(
         "https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/download/v{}/{}",
         DAEMON_VERSION, archive_name

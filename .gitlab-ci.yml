@@ -40,7 +40,6 @@ build_hydroxide_android:
       export FTC_HYDROXY_APK_KEYSTORE_PATH="$KEYSTORE_FILE"
 
     - mkdir -p releases
-    - APP_VERSION=$(grep '^version:' hydroxy_clients/hydroxide/pubspec.yaml | head -1 | awk '{print $2}' | cut -d'+' -f1 | tr -d '\r')
 
     # Generate Freezed files in shared hydroxy_cui package
     - (cd hydroxy_cui && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
@@ -50,13 +49,13 @@ build_hydroxide_android:
 
     # Universal APK
     - flutter build apk --release
-    - mv build/app/outputs/flutter-apk/app-release.apk "$CI_PROJECT_DIR/releases/hydroxy_torrent_${APP_VERSION}_universal.apk"
+    - mv build/app/outputs/flutter-apk/app-release.apk "$CI_PROJECT_DIR/releases/hydroxy_torrent_universal.apk"
 
     # Split-per-ABI APKs
     - flutter build apk --release --split-per-abi
-    - mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "$CI_PROJECT_DIR/releases/hydroxy_torrent_${APP_VERSION}_armeabi-v7a.apk"
-    - mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$CI_PROJECT_DIR/releases/hydroxy_torrent_${APP_VERSION}_arm64-v8a.apk"
-    - mv build/app/outputs/flutter-apk/app-x86_64-release.apk "$CI_PROJECT_DIR/releases/hydroxy_torrent_${APP_VERSION}_x86_64.apk"
+    - mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "$CI_PROJECT_DIR/releases/hydroxy_torrent_armeabi-v7a.apk"
+    - mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$CI_PROJECT_DIR/releases/hydroxy_torrent_arm64-v8a.apk"
+    - mv build/app/outputs/flutter-apk/app-x86_64-release.apk "$CI_PROJECT_DIR/releases/hydroxy_torrent_x86_64.apk"
 
   artifacts:
     expire_in: 2 hours
@@ -78,7 +77,6 @@ build_hydroxide_linux:
     - source "$HOME/.cargo/env"
 
     - mkdir -p releases build_deps_dir
-    - APP_VERSION=$(grep '^version:' hydroxy_clients/hydroxide/pubspec.yaml | head -1 | awk '{print $2}' | cut -d'+' -f1 | tr -d '\r')
 
     # Generate Freezed files in shared hydroxy_cui package
     - (cd hydroxy_cui && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
@@ -91,7 +89,7 @@ build_hydroxide_linux:
     # 1. Linux .tar.gz bundle
     - mkdir -p dist/hydroxy_torrent
     - cp -r build/linux/x64/release/bundle/* dist/hydroxy_torrent/
-    - tar -czf "$CI_PROJECT_DIR/releases/hydroxy_torrent_${APP_VERSION}_x86_64_linux.tar.gz" -C dist hydroxy_torrent
+    - tar -czf "$CI_PROJECT_DIR/releases/hydroxy_torrent_x86_64_linux.tar.gz" -C dist hydroxy_torrent
 
     # 2. AppImage (using APPIMAGE_EXTRACT_AND_RUN=1 so FUSE is not required in Docker)
     - wget -q -P "$CI_PROJECT_DIR/build_deps_dir" -nc https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
@@ -100,7 +98,7 @@ build_hydroxide_linux:
     - mkdir -p appimage/AppDir/usr/bin
     - cp -r build/linux/x64/release/bundle/* appimage/AppDir/usr/bin/
     - chmod +x appimage/AppDir/AppRun
-    - APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$CI_PROJECT_DIR/build_deps_dir/appimagetool-x86_64.AppImage" appimage/AppDir "$CI_PROJECT_DIR/releases/hydroxy_torrent_${APP_VERSION}_x86_64_linux.AppImage"
+    - APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$CI_PROJECT_DIR/build_deps_dir/appimagetool-x86_64.AppImage" appimage/AppDir "$CI_PROJECT_DIR/releases/hydroxy_torrent_x86_64_linux.AppImage"
 
   artifacts:
     expire_in: 2 hours
@@ -119,8 +117,7 @@ build_hydroxide_flatpak:
   script:
     - set -euo pipefail
     - mkdir -p releases
-    - APP_VERSION=$(grep '^version:' hydroxy_clients/hydroxide/pubspec.yaml | head -1 | awk '{print $2}' | cut -d'+' -f1 | tr -d '\r')
-    - FLATPAK_FILENAME="hydroxy_torrent_${APP_VERSION}_x86_64.flatpak"
+    - FLATPAK_FILENAME="hydroxy_torrent_x86_64.flatpak"
 
     - apt-get update -y
     - apt-get install -y flatpak flatpak-builder git curl
@@ -164,7 +161,6 @@ build_hydroxy_rc_android:
       export FTC_HYDROXY_APK_KEYSTORE_PATH="$KEYSTORE_FILE"
 
     - mkdir -p releases
-    - APP_VERSION=$(grep '^version:' hydroxy_controllers/hydroxy_rc/pubspec.yaml | head -1 | awk '{print $2}' | cut -d'+' -f1 | tr -d '\r')
 
     # Generate Freezed files in shared hydroxy_cui & hydroxy_rc
     - (cd hydroxy_cui && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
@@ -175,13 +171,13 @@ build_hydroxy_rc_android:
 
     # Universal APK
     - flutter build apk --release
-    - mv build/app/outputs/flutter-apk/app-release.apk "$CI_PROJECT_DIR/releases/hydroxy_rc_${APP_VERSION}_universal.apk"
+    - mv build/app/outputs/flutter-apk/app-release.apk "$CI_PROJECT_DIR/releases/hydroxy_rc_universal.apk"
 
     # Split-per-ABI APKs
     - flutter build apk --release --split-per-abi
-    - mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "$CI_PROJECT_DIR/releases/hydroxy_rc_${APP_VERSION}_armeabi-v7a.apk"
-    - mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$CI_PROJECT_DIR/releases/hydroxy_rc_${APP_VERSION}_arm64-v8a.apk"
-    - mv build/app/outputs/flutter-apk/app-x86_64-release.apk "$CI_PROJECT_DIR/releases/hydroxy_rc_${APP_VERSION}_x86_64.apk"
+    - mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "$CI_PROJECT_DIR/releases/hydroxy_rc_armeabi-v7a.apk"
+    - mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$CI_PROJECT_DIR/releases/hydroxy_rc_arm64-v8a.apk"
+    - mv build/app/outputs/flutter-apk/app-x86_64-release.apk "$CI_PROJECT_DIR/releases/hydroxy_rc_x86_64.apk"
 
   artifacts:
     expire_in: 2 hours
@@ -201,7 +197,6 @@ build_hydroxy_rc_linux_web:
     - apt-get install -y curl git wget unzip xz-utils zip libglu1-mesa build-essential libgtk-3-dev clang lld llvm cmake ninja-build pkg-config liblzma-dev file
 
     - mkdir -p releases build_deps_dir
-    - APP_VERSION=$(grep '^version:' hydroxy_controllers/hydroxy_rc/pubspec.yaml | head -1 | awk '{print $2}' | cut -d'+' -f1 | tr -d '\r')
 
     # Generate Freezed files in shared hydroxy_cui & hydroxy_rc
     - (cd hydroxy_cui && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
@@ -215,7 +210,7 @@ build_hydroxy_rc_linux_web:
     - flutter build linux --release
     - mkdir -p dist/hydroxy_rc
     - cp -r build/linux/x64/release/bundle/* dist/hydroxy_rc/
-    - tar -czf "$CI_PROJECT_DIR/releases/hydroxy_rc_${APP_VERSION}_x86_64_linux.tar.gz" -C dist hydroxy_rc
+    - tar -czf "$CI_PROJECT_DIR/releases/hydroxy_rc_x86_64_linux.tar.gz" -C dist hydroxy_rc
 
     - wget -q -P "$CI_PROJECT_DIR/build_deps_dir" -nc https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
     - chmod +x "$CI_PROJECT_DIR/build_deps_dir/appimagetool-x86_64.AppImage"
@@ -223,11 +218,11 @@ build_hydroxy_rc_linux_web:
     - mkdir -p appimage/AppDir/usr/bin
     - cp -r build/linux/x64/release/bundle/* appimage/AppDir/usr/bin/
     - chmod +x appimage/AppDir/AppRun
-    - APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$CI_PROJECT_DIR/build_deps_dir/appimagetool-x86_64.AppImage" appimage/AppDir "$CI_PROJECT_DIR/releases/hydroxy_rc_${APP_VERSION}_x86_64_linux.AppImage"
+    - APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$CI_PROJECT_DIR/build_deps_dir/appimagetool-x86_64.AppImage" appimage/AppDir "$CI_PROJECT_DIR/releases/hydroxy_rc_x86_64_linux.AppImage"
 
     # 2. Web UI build -> .tar.gz
     - flutter build web --release
-    - tar -czf "$CI_PROJECT_DIR/releases/hydroxy_rc_${APP_VERSION}_web_ui.tar.gz" -C build/web .
+    - tar -czf "$CI_PROJECT_DIR/releases/hydroxy_rc_web_ui.tar.gz" -C build/web .
 
   artifacts:
     expire_in: 2 hours
@@ -246,8 +241,7 @@ build_hydroxy_rc_flatpak:
   script:
     - set -euo pipefail
     - mkdir -p releases
-    - APP_VERSION=$(grep '^version:' hydroxy_controllers/hydroxy_rc/pubspec.yaml | head -1 | awk '{print $2}' | cut -d'+' -f1 | tr -d '\r')
-    - FLATPAK_FILENAME="hydroxy_rc_${APP_VERSION}_x86_64.flatpak"
+    - FLATPAK_FILENAME="hydroxy_rc_x86_64.flatpak"
 
     - apt-get update -y
     - apt-get install -y flatpak flatpak-builder git curl
@@ -276,13 +270,11 @@ build_rust_linux:
   script:
     - set -euo pipefail
     - mkdir -p releases
-    - DAEMON_VERSION=$(grep '^version =' hydroxy_clients/hydroxy_daemon/Cargo.toml | head -1 | cut -d'"' -f2)
-    - TUI_VERSION=$(grep '^version =' hydroxy_controllers/hydroxy_rc_tui/Cargo.toml | head -1 | cut -d'"' -f2)
 
     - cargo build --release -p hydroxy_daemon -p hydroxy_rc_tui
 
-    - tar -czf "releases/hydroxy_daemon_${DAEMON_VERSION}_x86_64_linux.tar.gz" -C target/release hydroxy_daemon
-    - tar -czf "releases/hydroxy_rc_tui_${TUI_VERSION}_x86_64_linux.tar.gz" -C target/release hydroxy_rc_tui
+    - tar -czf "releases/hydroxy_daemon_x86_64_linux.tar.gz" -C target/release hydroxy_daemon
+    - tar -czf "releases/hydroxy_rc_tui_x86_64_linux.tar.gz" -C target/release hydroxy_rc_tui
 
   artifacts:
     expire_in: 2 hours

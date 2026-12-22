@@ -104,10 +104,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist_rust_windows | Out-Null
-          $daemonVer = ((Get-Content hydroxy_clients/hydroxy_daemon/Cargo.toml | Select-String -Pattern '^version\s*=' | Select-Object -First 1).Line -split '"')[1]
-          $tuiVer = ((Get-Content hydroxy_controllers/hydroxy_rc_tui/Cargo.toml | Select-String -Pattern '^version\s*=' | Select-Object -First 1).Line -split '"')[1]
-          Compress-Archive -Path target/release/hydroxy_daemon.exe -DestinationPath "dist_rust_windows/hydroxy_daemon_${daemonVer}_x86_64_windows.zip" -Force
-          Compress-Archive -Path target/release/hydroxy_rc_tui.exe -DestinationPath "dist_rust_windows/hydroxy_rc_tui_${tuiVer}_x86_64_windows.zip" -Force
+          Compress-Archive -Path target/release/hydroxy_daemon.exe -DestinationPath "dist_rust_windows/hydroxy_daemon_x86_64_windows.zip" -Force
+          Compress-Archive -Path target/release/hydroxy_rc_tui.exe -DestinationPath "dist_rust_windows/hydroxy_rc_tui_x86_64_windows.zip" -Force
 
       - name: Upload Windows Rust binaries
         uses: actions/upload-artifact@v4
@@ -134,14 +132,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist_rust_macos
-          DAEMON_VER=$(grep '^version =' hydroxy_clients/hydroxy_daemon/Cargo.toml | head -1 | cut -d'"' -f2)
-          TUI_VER=$(grep '^version =' hydroxy_controllers/hydroxy_rc_tui/Cargo.toml | head -1 | cut -d'"' -f2)
 
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
             cargo build --release --target "$target" -p hydroxy_daemon -p hydroxy_rc_tui
             ARCH_NAME="${target%%-*}"
-            tar -czf "dist_rust_macos/hydroxy_daemon_${DAEMON_VER}_${ARCH_NAME}_macos.tar.gz" -C "target/${target}/release" hydroxy_daemon
-            tar -czf "dist_rust_macos/hydroxy_rc_tui_${TUI_VER}_${ARCH_NAME}_macos.tar.gz" -C "target/${target}/release" hydroxy_rc_tui
+            tar -czf "dist_rust_macos/hydroxy_daemon_${ARCH_NAME}_macos.tar.gz" -C "target/${target}/release" hydroxy_daemon
+            tar -czf "dist_rust_macos/hydroxy_rc_tui_${ARCH_NAME}_macos.tar.gz" -C "target/${target}/release" hydroxy_rc_tui
           done
 
       - name: Upload macOS Rust binaries

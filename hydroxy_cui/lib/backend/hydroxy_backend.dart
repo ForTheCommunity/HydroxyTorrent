@@ -17,7 +17,7 @@ abstract class HydroxyBackend {
   String get appSubtitle => 'BitTorrent Client';
 
   /// Fallback application version if Flutter's `version.json` asset is unavailable.
-  String get appVersion => '0.1.0-beta.4';
+  String get appVersion => '0.1.0-beta.5';
 
   /// Label prefix for process memory usage (e.g. 'Daemon' vs 'App').
   String get processMemoryLabel => 'App';
