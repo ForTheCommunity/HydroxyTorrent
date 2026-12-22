@@ -310,7 +310,7 @@ build_windows_flutter:
     - flutter config --no-analytics --enable-windows-desktop
 
     # Map the deep GitLab Runner checkout path to X:\ to stay well under Windows MAX_PATH (260 chars) for MSVC link.exe
-    - subst X: "$env:CI_PROJECT_DIR"
+    - 'subst X: "$env:CI_PROJECT_DIR"'
 
     # Generate Freezed files in shared hydroxy_cui package
     - Push-Location X:\hydroxy_cui
@@ -337,7 +337,7 @@ build_windows_flutter:
     - Copy-Item -Path "installers\*.exe" -Destination "X:\releases\" -Force
     - Pop-Location
 
-    - subst X: /D
+    - 'subst X: /D'
 
   artifacts:
     expire_in: 2 hours
