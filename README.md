@@ -31,6 +31,7 @@ All-in-one BitTorrent client with built-in Rust engine.
 | :--- | :--- |
 | **Linux (`x86_64`)** | [Flatpak (`.flatpak`)](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_torrent_x86_64.flatpak) · [AppImage (`.AppImage`)](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_torrent_x86_64_linux.AppImage) · [Tarball (`.tar.gz`)](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_torrent_x86_64_linux.tar.gz) |
 | **Windows (`x86_64`)** | [Installer (`.exe`)](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_torrent_x86_64_windows_setup.exe) |
+| **macOS (Universal)** | [Disk Image (`.dmg`, Apple Silicon & Intel)](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_torrent_universal_macos.dmg) |
 | **Android** | [Universal APK](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_torrent_universal.apk) · [`arm64-v8a`](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_torrent_arm64-v8a.apk) · [`armeabi-v7a`](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_torrent_armeabi-v7a.apk) · [`x86_64`](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_torrent_x86_64.apk) |
 
 ### Hydroxy Daemon (Headless Background Server)
@@ -49,6 +50,7 @@ Control a running Hydroxy Daemon remotely from desktop, mobile, or browser.
 | :--- | :--- |
 | **Linux (`x86_64`)** | [Flatpak (`.flatpak`)](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_rc_x86_64.flatpak) · [AppImage (`.AppImage`)](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_rc_x86_64_linux.AppImage) · [Tarball (`.tar.gz`)](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_rc_x86_64_linux.tar.gz) |
 | **Windows (`x86_64`)** | [Installer (`.exe`)](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_rc_x86_64_windows_setup.exe) |
+| **macOS (Universal)** | [Disk Image (`.dmg`, Apple Silicon & Intel)](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_rc_universal_macos.dmg) |
 | **Android** | [Universal APK](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_rc_universal.apk) · [`arm64-v8a`](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_rc_arm64-v8a.apk) · [`armeabi-v7a`](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_rc_armeabi-v7a.apk) · [`x86_64`](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_rc_x86_64.apk) |
 | **Web** | [Web UI Bundle (`.tar.gz`)](https://github.com/ForTheCommunity/Hydroxy_Torrent/releases/latest/download/hydroxy_rc_web_ui.tar.gz) |
 

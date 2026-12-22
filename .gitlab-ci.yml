@@ -1,16 +1,23 @@
 stages:
   - build
-  - package_release
   - release
 
 variables:
+  FLUTTER_VERSION: "3.50.1"
   FLUTTER_IMAGE: "forthecommunity/flutter:3.50.1"
   GLAB_VERSION: "1.74.0"
+  GITHUB_REPO: "ForTheCommunity/Hydroxy_Torrent"
 
-.release_rules:
+.build_rules:
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v/'
+    - if: '$CI_COMMIT_TAG =~ /^pre-release-v/'
     - if: '$CI_PIPELINE_SOURCE == "web"'
+
+.tag_release_rules:
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v/'
+    - if: '$CI_COMMIT_TAG =~ /^pre-release-v/'
 
 # ==============================================================================
 #  HYDROXIDE (Standalone Client) — Android APKs
@@ -18,7 +25,7 @@ variables:
 build_hydroxide_android:
   stage: build
   image: $FLUTTER_IMAGE
-  extends: .release_rules
+  extends: .build_rules
   script:
     - set -euo pipefail
     - apt-get update -y && apt-get install -y curl git wget unzip
@@ -68,7 +75,7 @@ build_hydroxide_android:
 build_hydroxide_linux:
   stage: build
   image: $FLUTTER_IMAGE
-  extends: .release_rules
+  extends: .build_rules
   script:
     - set -euo pipefail
     - apt-get update -y
@@ -111,7 +118,7 @@ build_hydroxide_linux:
 build_hydroxide_flatpak:
   stage: build
   image: ubuntu:latest
-  extends: .release_rules
+  extends: .build_rules
   variables:
     DEBIAN_FRONTEND: noninteractive
   script:
@@ -142,7 +149,7 @@ build_hydroxide_flatpak:
 build_hydroxy_rc_android:
   stage: build
   image: $FLUTTER_IMAGE
-  extends: .release_rules
+  extends: .build_rules
   script:
     - set -euo pipefail
     - apt-get update -y && apt-get install -y curl git wget unzip
@@ -190,7 +197,7 @@ build_hydroxy_rc_android:
 build_hydroxy_rc_linux_web:
   stage: build
   image: $FLUTTER_IMAGE
-  extends: .release_rules
+  extends: .build_rules
   script:
     - set -euo pipefail
     - apt-get update -y
@@ -235,7 +242,7 @@ build_hydroxy_rc_linux_web:
 build_hydroxy_rc_flatpak:
   stage: build
   image: ubuntu:latest
-  extends: .release_rules
+  extends: .build_rules
   variables:
     DEBIAN_FRONTEND: noninteractive
   script:
@@ -261,12 +268,12 @@ build_hydroxy_rc_flatpak:
       - releases/
 
 # ==============================================================================
-#   RUST BINARIES (Linux x86_64) — hydroxy_daemon & hydroxy_rc_tui
+#  RUST BINARIES (Linux x86_64) — hydroxy_daemon & hydroxy_rc_tui
 # ==============================================================================
 build_rust_linux:
   stage: build
   image: rust:latest
-  extends: .release_rules
+  extends: .build_rules
   script:
     - set -euo pipefail
     - mkdir -p releases
@@ -282,13 +289,175 @@ build_rust_linux:
       - releases/
 
 # ==============================================================================
-#   PACKAGE & PUBLISH TO GITLAB GENERIC PACKAGE REGISTRY + RELEASE
+#  WINDOWS FLUTTER INSTALLERS (Hydroxide & Hydroxy RC)
+# ==============================================================================
+build_windows_flutter:
+  stage: build
+  tags:
+    - saas-windows-medium-amd64
+  extends: .build_rules
+  script:
+    - $ErrorActionPreference = "Stop"
+    - New-Item -ItemType Directory -Force -Path releases | Out-Null
+
+    # Install Rust, Inno Setup, and exact Flutter version
+    - Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile "rustup-init.exe"
+    - .\rustup-init.exe -y --default-toolchain stable --default-host x86_64-pc-windows-msvc
+    - choco install innosetup --confirm --no-progress
+    - git clone --depth 1 --branch "$env:FLUTTER_VERSION" https://github.com/flutter/flutter.git C:\flutter
+    - $env:PATH = "$env:USERPROFILE\.cargo\bin;C:\flutter\bin;C:\Program Files (x86)\Inno Setup 6;$env:PATH"
+
+    - flutter config --no-analytics --enable-windows-desktop
+
+    # Generate Freezed files in shared hydroxy_cui package
+    - Push-Location hydroxy_cui
+    - flutter pub get
+    - dart run build_runner build --delete-conflicting-outputs
+    - Pop-Location
+
+    # 1. Hydroxide (Standalone Client)
+    - Push-Location hydroxy_clients/hydroxide
+    - flutter pub get
+    - flutter build windows --release
+    - $APP_VERSION = ((Get-Content pubspec.yaml | Select-String -Pattern '^version:' | Select-Object -First 1).Line -split '\s+')[1].Split('+')[0].Trim()
+    - iscc.exe "windows\installer.iss" "/DAppVersion=$APP_VERSION"
+    - Copy-Item -Path "installers\*.exe" -Destination "$env:CI_PROJECT_DIR\releases\" -Force
+    - Pop-Location
+
+    # 2. Hydroxy RC (Remote Controller)
+    - Push-Location hydroxy_controllers/hydroxy_rc
+    - flutter pub get
+    - dart run build_runner build --delete-conflicting-outputs
+    - flutter build windows --release
+    - $RC_VERSION = ((Get-Content pubspec.yaml | Select-String -Pattern '^version:' | Select-Object -First 1).Line -split '\s+')[1].Split('+')[0].Trim()
+    - iscc.exe "windows\installer.iss" "/DAppVersion=$RC_VERSION"
+    - Copy-Item -Path "installers\*.exe" -Destination "$env:CI_PROJECT_DIR\releases\" -Force
+    - Pop-Location
+
+  artifacts:
+    expire_in: 2 hours
+    paths:
+      - releases/
+
+# ==============================================================================
+#  RUST BINARIES (Windows x86_64) — hydroxy_daemon & hydroxy_rc_tui
+# ==============================================================================
+build_rust_windows:
+  stage: build
+  tags:
+    - saas-windows-medium-amd64
+  extends: .build_rules
+  script:
+    - $ErrorActionPreference = "Stop"
+    - New-Item -ItemType Directory -Force -Path releases | Out-Null
+
+    - Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile "rustup-init.exe"
+    - .\rustup-init.exe -y --default-toolchain stable --default-host x86_64-pc-windows-msvc
+    - $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+
+    - cargo build --release -p hydroxy_daemon -p hydroxy_rc_tui
+
+    - Compress-Archive -Path target\release\hydroxy_daemon.exe -DestinationPath "releases\hydroxy_daemon_x86_64_windows.zip" -Force
+    - Compress-Archive -Path target\release\hydroxy_rc_tui.exe -DestinationPath "releases\hydroxy_rc_tui_x86_64_windows.zip" -Force
+
+  artifacts:
+    expire_in: 2 hours
+    paths:
+      - releases/
+
+# ==============================================================================
+#  RUST BINARIES (macOS aarch64 & x86_64) — hydroxy_daemon & hydroxy_rc_tui
+# ==============================================================================
+build_rust_macos:
+  stage: build
+  tags:
+    - saas-macos-medium-m1
+  image: macos-15-xcode-16
+  extends: .build_rules
+  script:
+    - set -euo pipefail
+    - curl https://sh.rustup.rs -sSf | sh -s -- -y
+    - source "$HOME/.cargo/env"
+    - rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+    - mkdir -p releases
+
+    - |
+      for target in aarch64-apple-darwin x86_64-apple-darwin; do
+        cargo build --release --target "$target" -p hydroxy_daemon -p hydroxy_rc_tui
+        ARCH_NAME="${target%%-*}"
+        tar -czf "releases/hydroxy_daemon_${ARCH_NAME}_macos.tar.gz" -C "target/${target}/release" hydroxy_daemon
+        tar -czf "releases/hydroxy_rc_tui_${ARCH_NAME}_macos.tar.gz" -C "target/${target}/release" hydroxy_rc_tui
+      done
+
+  artifacts:
+    expire_in: 2 hours
+    paths:
+      - releases/
+
+# ==============================================================================
+#  MACOS FLUTTER APPS (Hydroxide & Hydroxy RC)
+# ==============================================================================
+build_macos_flutter:
+  stage: build
+  tags:
+    - saas-macos-medium-m1
+  image: macos-15-xcode-16
+  extends: .build_rules
+  script:
+    - set -euo pipefail
+    - curl https://sh.rustup.rs -sSf | sh -s -- -y
+    - source "$HOME/.cargo/env"
+    - rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+    - git clone --depth 1 --branch "${FLUTTER_VERSION}" https://github.com/flutter/flutter.git "$HOME/flutter"
+    - export PATH="$HOME/flutter/bin:$PATH"
+    - flutter config --no-analytics --enable-macos-desktop
+
+    - mkdir -p releases
+
+    # Generate Freezed files in shared hydroxy_cui package
+    - (cd hydroxy_cui && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
+
+    # 1. Hydroxide (Standalone Client) -> .dmg
+    - |
+      (
+        cd hydroxy_clients/hydroxide
+        flutter pub get
+        flutter build macos --release
+        rm -rf dmg_staging
+        mkdir -p dmg_staging
+        cp -R build/macos/Build/Products/Release/hydroxy_torrent.app dmg_staging/
+        ln -s /Applications dmg_staging/Applications
+        hdiutil create -volname "Hydroxy Torrent" -srcfolder dmg_staging -ov -format UDZO "$CI_PROJECT_DIR/releases/hydroxy_torrent_universal_macos.dmg"
+      )
+
+    # 2. Hydroxy RC (Remote Controller) -> .dmg
+    - |
+      (
+        cd hydroxy_controllers/hydroxy_rc
+        flutter pub get
+        dart run build_runner build --delete-conflicting-outputs
+        flutter build macos --release
+        rm -rf dmg_staging
+        mkdir -p dmg_staging
+        cp -R build/macos/Build/Products/Release/hydroxy_rc.app dmg_staging/
+        ln -s /Applications dmg_staging/Applications
+        hdiutil create -volname "Hydroxy RC" -srcfolder dmg_staging -ov -format UDZO "$CI_PROJECT_DIR/releases/hydroxy_rc_universal_macos.dmg"
+      )
+
+  artifacts:
+    expire_in: 2 hours
+    paths:
+      - releases/
+
+# ==============================================================================
+#  UNIFY CHECKSUMS & PUBLISH GITLAB RELEASE (Generic Package Registry)
 # ==============================================================================
 publish_gitlab_release:
   stage: release
   image: registry.gitlab.com/gitlab-org/release-cli:latest
-  rules:
-    - if: '$CI_COMMIT_TAG =~ /^v/'
+  extends: .tag_release_rules
   needs:
     - job: build_hydroxide_android
       artifacts: true
@@ -304,16 +473,26 @@ publish_gitlab_release:
       artifacts: true
     - job: build_rust_linux
       artifacts: true
+    - job: build_windows_flutter
+      artifacts: true
+    - job: build_rust_windows
+      artifacts: true
+    - job: build_rust_macos
+      artifacts: true
+    - job: build_macos_flutter
+      artifacts: true
   script:
+    - set -euo pipefail
     - apk add --no-cache curl jq coreutils
     - cd releases
-    - sha256sum * > GITLAB_SHA256SUMS.txt
-    - cat GITLAB_SHA256SUMS.txt
+    - rm -f SHA256SUMS.txt
+    - sha256sum * | sort -k2 > SHA256SUMS.txt
+    - cat SHA256SUMS.txt
 
     - PACKAGE_VERSION="${CI_COMMIT_TAG#v}"
-    - BASE_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/hydroxy_torrent/${PACKAGE_VERSION}"
+    - PACKAGE_VERSION_ENCODED=$(printf '%s' "$PACKAGE_VERSION" | sed 's/+/%2B/g')
+    - BASE_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/hydroxy_torrent/${PACKAGE_VERSION_ENCODED}"
 
-    # Upload all release files to GitLab Generic Package Registry and build release-cli args
     - |
       set --
       for file in *; do
@@ -326,8 +505,56 @@ publish_gitlab_release:
         set -- "$@" --assets-link "{\"name\":\"${file}\",\"url\":\"${BASE_URL}/${file}\"}"
       done
 
+      case "$CI_COMMIT_TAG" in
+        pre-release-v*) RELEASE_NAME="Pre-release ${CI_COMMIT_TAG}" ;;
+        *) RELEASE_NAME="Release ${CI_COMMIT_TAG}" ;;
+      esac
+
       release-cli create \
-        --name "Release ${CI_COMMIT_TAG}" \
+        --name "${RELEASE_NAME}" \
         --tag-name "${CI_COMMIT_TAG}" \
-        --description "Automated GitLab CI/CD release (Linux, Android, Flatpak, AppImage, Web) for ${CI_COMMIT_TAG}" \
+        --description "Automated GitLab CI/CD release (Android, Linux, Flatpak, AppImage, Windows, macOS, Web) for ${CI_COMMIT_TAG}" \
         "$@"
+
+  artifacts:
+    expire_in: 1 hour
+    paths:
+      - releases/
+
+# ==============================================================================
+#  MIRROR UNIFIED RELEASE TO GITHUB
+# ==============================================================================
+publish_github_release:
+  stage: release
+  image: alpine:latest
+  extends: .tag_release_rules
+  needs:
+    - job: publish_gitlab_release
+      artifacts: true
+  script:
+    - set -euo pipefail
+    - apk add --no-cache github-cli
+    - |
+      if [ -z "${Gitlab2GithubBinariesMirrorPATToken:-}" ]; then
+        echo "ERROR: Gitlab2GithubBinariesMirrorPATToken CI/CD variable is not set!"
+        exit 1
+      fi
+      export GH_TOKEN="${Gitlab2GithubBinariesMirrorPATToken}"
+
+      case "$CI_COMMIT_TAG" in
+        pre-release-v*)
+          RELEASE_NAME="Pre-release ${CI_COMMIT_TAG}"
+          gh release create "${CI_COMMIT_TAG}" releases/* \
+            --repo "${GITHUB_REPO}" \
+            --title "${RELEASE_NAME}" \
+            --prerelease \
+            --generate-notes
+          ;;
+        *)
+          RELEASE_NAME="Release ${CI_COMMIT_TAG}"
+          gh release create "${CI_COMMIT_TAG}" releases/* \
+            --repo "${GITHUB_REPO}" \
+            --title "${RELEASE_NAME}" \
+            --generate-notes
+          ;;
+      esac
