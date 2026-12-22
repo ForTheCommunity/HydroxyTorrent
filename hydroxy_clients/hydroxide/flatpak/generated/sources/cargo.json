@@ -1627,6 +1627,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/ipnetwork/ipnetwork-0.21.1.crate",
+        "sha256": "cf370abdafd54d13e54a620e8c3e1145f28e46cc9d704bc6d94414559df41763",
+        "dest": "cargo/vendor/ipnetwork-0.21.1"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"cf370abdafd54d13e54a620e8c3e1145f28e46cc9d704bc6d94414559df41763\", \"files\": {}}",
+        "dest": "cargo/vendor/ipnetwork-0.21.1",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/iri-string/iri-string-0.7.12.crate",
         "sha256": "25e659a4bb38e810ebc252e53b5814ff908a8c58c2a9ce2fae1bbec24cbf4e20",
         "dest": "cargo/vendor/iri-string-0.7.12"
@@ -1895,6 +1908,19 @@
         "type": "inline",
         "contents": "{\"package\": \"0e7465ac9959cc2b1404e8e2367b43684a6d13790fe23056cc8c6c5a6b7bcb94\", \"files\": {}}",
         "dest": "cargo/vendor/matchit-0.7.3",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/maxminddb/maxminddb-0.34.0.crate",
+        "sha256": "4c9e49a0173dbb414d493b4120723a2a833829d7f8bf71fd80b0466fdcd17a16",
+        "dest": "cargo/vendor/maxminddb-0.34.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"4c9e49a0173dbb414d493b4120723a2a833829d7f8bf71fd80b0466fdcd17a16\", \"files\": {}}",
+        "dest": "cargo/vendor/maxminddb-0.34.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
