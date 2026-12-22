@@ -1366,7 +1366,7 @@ fn draw_help_modal(f: &mut Frame, p: &ThemePalette, area: Rect) {
         row("l", "Open live Daemon Log Viewer modal"),
         row(
             "t",
-            "Cycle color theme (Dark, Dracula, Nord, Matrix, Light)",
+            "Cycle color theme (Dark, Pure Black, Dracula, Nord, Matrix, Light)",
         ),
         row("O / Q / q", "Logout / Shutdown daemon / Quit TUI"),
     ];

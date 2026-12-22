@@ -296,7 +296,7 @@ impl App {
             .theme
             .as_deref()
             .and_then(ThemeKind::from_str)
-            .unwrap_or(ThemeKind::Dark);
+            .unwrap_or(ThemeKind::PureBlack);
 
         let api = ApiClient::new(
             base_url.clone(),

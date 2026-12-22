@@ -3,6 +3,7 @@ use ratatui::style::Color;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeKind {
     Dark,
+    PureBlack,
     Dracula,
     Nord,
     Matrix,
@@ -13,6 +14,7 @@ impl ThemeKind {
     pub fn from_str(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "dark" => Some(Self::Dark),
+            "pure_black" | "pure black" | "pureblack" | "black" | "oled" => Some(Self::PureBlack),
             "dracula" => Some(Self::Dracula),
             "nord" => Some(Self::Nord),
             "matrix" => Some(Self::Matrix),
@@ -24,6 +26,7 @@ impl ThemeKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::Dark => "Dark",
+            Self::PureBlack => "Pure Black",
             Self::Dracula => "Dracula",
             Self::Nord => "Nord",
             Self::Matrix => "Matrix",
@@ -33,7 +36,8 @@ impl ThemeKind {
 
     pub fn next(self) -> Self {
         match self {
-            Self::Dark => Self::Dracula,
+            Self::Dark => Self::PureBlack,
+            Self::PureBlack => Self::Dracula,
             Self::Dracula => Self::Nord,
             Self::Nord => Self::Matrix,
             Self::Matrix => Self::Light,
@@ -58,6 +62,22 @@ impl ThemeKind {
                 accent_amber: Color::Rgb(210, 153, 34),
                 accent_red: Color::Rgb(248, 81, 73),
                 accent_purple: Color::Rgb(188, 140, 255),
+            },
+            Self::PureBlack => ThemePalette {
+                bg: Color::Rgb(0, 0, 0),
+                panel_bg: Color::Rgb(0, 0, 0),
+                header_bg: Color::Rgb(12, 12, 12),
+                selected_bg: Color::Rgb(11, 46, 72),
+                border: Color::Rgb(38, 38, 38),
+                border_focused: Color::Rgb(0, 255, 102),
+                text_primary: Color::Rgb(245, 245, 245),
+                text_secondary: Color::Rgb(155, 155, 155),
+                text_muted: Color::Rgb(95, 95, 95),
+                accent_blue: Color::Rgb(88, 166, 255),
+                accent_green: Color::Rgb(0, 255, 102),
+                accent_amber: Color::Rgb(255, 215, 64),
+                accent_red: Color::Rgb(255, 82, 82),
+                accent_purple: Color::Rgb(198, 134, 255),
             },
             Self::Dracula => ThemePalette {
                 bg: Color::Rgb(40, 42, 54),
