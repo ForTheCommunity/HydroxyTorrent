@@ -871,6 +871,7 @@ impl SseDecode for crate::api::types::FrbPeerStats {
         let mut var_ipAddr = <String>::sse_decode(deserializer);
         let mut var_port = <u16>::sse_decode(deserializer);
         let mut var_clientId = <String>::sse_decode(deserializer);
+        let mut var_countryCode = <Option<String>>::sse_decode(deserializer);
         let mut var_state = <String>::sse_decode(deserializer);
         let mut var_progress = <f64>::sse_decode(deserializer);
         let mut var_downloadedBytes = <u64>::sse_decode(deserializer);
@@ -883,6 +884,7 @@ impl SseDecode for crate::api::types::FrbPeerStats {
             ip_addr: var_ipAddr,
             port: var_port,
             client_id: var_clientId,
+            country_code: var_countryCode,
             state: var_state,
             progress: var_progress,
             downloaded_bytes: var_downloadedBytes,
@@ -1355,6 +1357,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::FrbPeerStats {
             self.ip_addr.into_into_dart().into_dart(),
             self.port.into_into_dart().into_dart(),
             self.client_id.into_into_dart().into_dart(),
+            self.country_code.into_into_dart().into_dart(),
             self.state.into_into_dart().into_dart(),
             self.progress.into_into_dart().into_dart(),
             self.downloaded_bytes.into_into_dart().into_dart(),
@@ -1639,6 +1642,7 @@ impl SseEncode for crate::api::types::FrbPeerStats {
         <String>::sse_encode(self.ip_addr, serializer);
         <u16>::sse_encode(self.port, serializer);
         <String>::sse_encode(self.client_id, serializer);
+        <Option<String>>::sse_encode(self.country_code, serializer);
         <String>::sse_encode(self.state, serializer);
         <f64>::sse_encode(self.progress, serializer);
         <u64>::sse_encode(self.downloaded_bytes, serializer);

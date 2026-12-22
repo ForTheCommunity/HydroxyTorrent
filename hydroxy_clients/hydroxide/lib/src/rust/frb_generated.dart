@@ -901,20 +901,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FrbPeerStats dco_decode_frb_peer_stats(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 11)
-      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return FrbPeerStats(
       ipAddr: dco_decode_String(arr[0]),
       port: dco_decode_u_16(arr[1]),
       clientId: dco_decode_String(arr[2]),
-      state: dco_decode_String(arr[3]),
-      progress: dco_decode_f_64(arr[4]),
-      downloadedBytes: dco_decode_u_64(arr[5]),
-      uploadedBytes: dco_decode_u_64(arr[6]),
-      downloadSpeed: dco_decode_f_64(arr[7]),
-      uploadSpeed: dco_decode_f_64(arr[8]),
-      piecesReceived: dco_decode_u_64(arr[9]),
-      connectedDurationSecs: dco_decode_u_64(arr[10]),
+      countryCode: dco_decode_opt_String(arr[3]),
+      state: dco_decode_String(arr[4]),
+      progress: dco_decode_f_64(arr[5]),
+      downloadedBytes: dco_decode_u_64(arr[6]),
+      uploadedBytes: dco_decode_u_64(arr[7]),
+      downloadSpeed: dco_decode_f_64(arr[8]),
+      uploadSpeed: dco_decode_f_64(arr[9]),
+      piecesReceived: dco_decode_u_64(arr[10]),
+      connectedDurationSecs: dco_decode_u_64(arr[11]),
     );
   }
 
@@ -1215,6 +1216,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_ipAddr = sse_decode_String(deserializer);
     var var_port = sse_decode_u_16(deserializer);
     var var_clientId = sse_decode_String(deserializer);
+    var var_countryCode = sse_decode_opt_String(deserializer);
     var var_state = sse_decode_String(deserializer);
     var var_progress = sse_decode_f_64(deserializer);
     var var_downloadedBytes = sse_decode_u_64(deserializer);
@@ -1227,6 +1229,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ipAddr: var_ipAddr,
       port: var_port,
       clientId: var_clientId,
+      countryCode: var_countryCode,
       state: var_state,
       progress: var_progress,
       downloadedBytes: var_downloadedBytes,
@@ -1651,6 +1654,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.ipAddr, serializer);
     sse_encode_u_16(self.port, serializer);
     sse_encode_String(self.clientId, serializer);
+    sse_encode_opt_String(self.countryCode, serializer);
     sse_encode_String(self.state, serializer);
     sse_encode_f_64(self.progress, serializer);
     sse_encode_u_64(self.downloadedBytes, serializer);

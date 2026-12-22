@@ -119,6 +119,7 @@ pub fn get_torrent_details(info_hash: String) -> Option<FrbTorrentDetail> {
             ip_addr: p.ip_addr.to_string(),
             port: p.port,
             client_id: p.client_id,
+            country_code: p.country_code,
             state: format!("{:?}", p.state),
             progress: p.progress,
             downloaded_bytes: p.downloaded_bytes,

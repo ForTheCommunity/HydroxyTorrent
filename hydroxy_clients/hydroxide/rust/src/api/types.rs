@@ -33,6 +33,7 @@ pub struct FrbPeerStats {
     pub ip_addr: String,
     pub port: u16,
     pub client_id: String,
+    pub country_code: Option<String>,
     pub state: String,
     pub progress: f64,
     pub downloaded_bytes: u64,

@@ -1,13 +1,12 @@
 import 'dart:typed_data';
 
+import 'package:hydroxy_cui/configs/country_names.dart';
+
 class PickedTorrentFile {
   final String fileName;
   final Uint8List bytes;
 
-  const PickedTorrentFile({
-    required this.fileName,
-    required this.bytes,
-  });
+  const PickedTorrentFile({required this.fileName, required this.bytes});
 }
 
 class TorrentStructure {
@@ -91,7 +90,8 @@ class StorageTargetModel {
       downloadDirectory: json['download_directory']?.toString() ?? '',
       tempDirectory: json['temp_directory']?.toString(),
       maxDepth: parsedDepth > 0 ? parsedDepth : 3,
-      categories: (json['categories'] as List<dynamic>?)
+      categories:
+          (json['categories'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const [],
@@ -103,6 +103,7 @@ class PeerStatsSnapshot {
   final String ipAddr;
   final int port;
   final String clientId;
+  final String? countryCode;
   final String state;
   final double progress;
   final int downloadedBytes;
@@ -116,6 +117,7 @@ class PeerStatsSnapshot {
     required this.ipAddr,
     required this.port,
     required this.clientId,
+    this.countryCode,
     required this.state,
     required this.progress,
     required this.downloadedBytes,
@@ -127,10 +129,14 @@ class PeerStatsSnapshot {
   });
 
   factory PeerStatsSnapshot.fromJson(Map<String, dynamic> json) {
+    final rawCountry = json['country_code']?.toString().trim();
     return PeerStatsSnapshot(
       ipAddr: json['ip_addr']?.toString() ?? '',
       port: (json['port'] as num?)?.toInt() ?? 0,
       clientId: json['client_id']?.toString() ?? '',
+      countryCode: (rawCountry != null && rawCountry.isNotEmpty)
+          ? rawCountry.toUpperCase()
+          : null,
       state: json['state']?.toString() ?? 'Connected',
       progress: (json['progress'] as num?)?.toDouble() ?? 0.0,
       downloadedBytes: (json['downloaded_bytes'] as num?)?.toInt() ?? 0,
@@ -145,6 +151,27 @@ class PeerStatsSnapshot {
 
   String get endpoint =>
       ipAddr.contains(':') ? '[$ipAddr]:$port' : '$ipAddr:$port';
+
+  /// Converts the 2-letter ISO 3166-1 alpha-2 [countryCode] (e.g. `US`) into
+  /// its Unicode flag emoji (e.g. `🇺🇸`), or `null` if unavailable/invalid.
+  String? get countryFlag {
+    final code = countryCode;
+    if (code == null || code.length != 2) return null;
+    final upper = code.toUpperCase();
+    final first = upper.codeUnitAt(0);
+    final second = upper.codeUnitAt(1);
+    if (first < 0x41 || first > 0x5A || second < 0x41 || second > 0x5A) {
+      return null;
+    }
+    return String.fromCharCodes([
+      0x1F1E6 + (first - 0x41),
+      0x1F1E6 + (second - 0x41),
+    ]);
+  }
+
+  /// Human-readable English country name for [countryCode] (e.g. `United States`),
+  /// or `null` if unavailable.
+  String? get countryName => countryNameForCode(countryCode);
 }
 
 class TrackerStatsSnapshot {
@@ -281,16 +308,18 @@ class TorrentDetailApiItem {
       sequential: json['sequential'] == true,
       pieces: json['pieces']?.toString() ?? '',
       peerList: rawPeers
-          .map((item) =>
-              PeerStatsSnapshot.fromJson(item as Map<String, dynamic>))
+          .map(
+            (item) => PeerStatsSnapshot.fromJson(item as Map<String, dynamic>),
+          )
           .toList(),
       trackers: rawTrackers
-          .map((item) =>
-              TrackerStatsSnapshot.fromJson(item as Map<String, dynamic>))
+          .map(
+            (item) =>
+                TrackerStatsSnapshot.fromJson(item as Map<String, dynamic>),
+          )
           .toList(),
       files: rawFiles
-          .map((item) =>
-              TorrentFileItem.fromJson(item as Map<String, dynamic>))
+          .map((item) => TorrentFileItem.fromJson(item as Map<String, dynamic>))
           .toList(),
     );
   }

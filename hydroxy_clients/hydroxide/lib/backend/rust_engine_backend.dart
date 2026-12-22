@@ -326,6 +326,7 @@ class RustEngineBackend extends HydroxyBackend {
               ipAddr: p.ipAddr,
               port: p.port,
               clientId: p.clientId,
+              countryCode: p.countryCode,
               state: p.state,
               progress: p.progress,
               downloadedBytes: p.downloadedBytes.toInt(),

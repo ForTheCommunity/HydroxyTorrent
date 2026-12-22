@@ -34,7 +34,7 @@ class _TorrentPeersTabState extends State<TorrentPeersTab> {
   String? _error;
 
   // Sorting State
-  int? _sortColumnIndex = 4; // Default to Down Speed descending
+  int? _sortColumnIndex = 5; // Default to Down Speed descending
   bool _isAscending = false;
 
   @override
@@ -105,31 +105,36 @@ class _TorrentPeersTabState extends State<TorrentPeersTab> {
         case 0: // IP:Port
           cmp = a.endpoint.compareTo(b.endpoint);
           break;
-        case 1: // Client
+        case 1: // Country
+          cmp = (a.countryName ?? a.countryCode ?? '').toLowerCase().compareTo(
+            (b.countryName ?? b.countryCode ?? '').toLowerCase(),
+          );
+          break;
+        case 2: // Client
           cmp = a.clientId.toLowerCase().compareTo(b.clientId.toLowerCase());
           break;
-        case 2: // State
+        case 3: // State
           cmp = a.state.toLowerCase().compareTo(b.state.toLowerCase());
           break;
-        case 3: // Progress
+        case 4: // Progress
           cmp = a.progress.compareTo(b.progress);
           break;
-        case 4: // Down Speed
+        case 5: // Down Speed
           cmp = a.downloadSpeed.compareTo(b.downloadSpeed);
           break;
-        case 5: // Up Speed
+        case 6: // Up Speed
           cmp = a.uploadSpeed.compareTo(b.uploadSpeed);
           break;
-        case 6: // Downloaded
+        case 7: // Downloaded
           cmp = a.downloadedBytes.compareTo(b.downloadedBytes);
           break;
-        case 7: // Uploaded
+        case 8: // Uploaded
           cmp = a.uploadedBytes.compareTo(b.uploadedBytes);
           break;
-        case 8: // Pieces
+        case 9: // Pieces
           cmp = a.piecesReceived.compareTo(b.piecesReceived);
           break;
-        case 9: // Duration
+        case 10: // Duration
           cmp = a.connectedDurationSecs.compareTo(b.connectedDurationSecs);
           break;
         default:
@@ -236,6 +241,10 @@ class _TorrentPeersTabState extends State<TorrentPeersTab> {
                     onSort: _onSort,
                   ),
                   DataColumn(
+                    label: Text('Country', style: headerStyle),
+                    onSort: _onSort,
+                  ),
+                  DataColumn(
                     label: Text('Client', style: headerStyle),
                     onSort: _onSort,
                   ),
@@ -283,6 +292,17 @@ class _TorrentPeersTabState extends State<TorrentPeersTab> {
                   return DataRow(
                     cells: [
                       DataCell(Text(peer.endpoint, style: cellStyle)),
+                      DataCell(
+                        peer.countryFlag != null
+                            ? Tooltip(
+                                message: peer.countryName ?? peer.countryCode!,
+                                child: Text(
+                                  peer.countryFlag!,
+                                  style: const TextStyle(fontSize: 16),
+                                ),
+                              )
+                            : Text('—', style: cellStyle),
+                      ),
                       DataCell(
                         Text(
                           peer.clientId.isNotEmpty ? peer.clientId : 'Unknown',
@@ -347,13 +367,14 @@ class _TorrentPeersTabState extends State<TorrentPeersTab> {
   }
 
   static const _compactSortOptions = <int, String>{
-    4: 'Down Speed',
-    5: 'Up Speed',
-    3: 'Progress',
-    6: 'Downloaded',
-    7: 'Uploaded',
-    9: 'Duration',
-    1: 'Client',
+    5: 'Down Speed',
+    6: 'Up Speed',
+    4: 'Progress',
+    7: 'Downloaded',
+    8: 'Uploaded',
+    10: 'Duration',
+    2: 'Client',
+    1: 'Country',
     0: 'IP:Port',
   };
 
@@ -453,15 +474,32 @@ class _TorrentPeersTabState extends State<TorrentPeersTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            peer.endpoint,
-                            style: TextStyle(
-                              color: colors.tablePrimaryTextColor,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              fontFamily: 'monospace',
-                            ),
-                            overflow: TextOverflow.ellipsis,
+                          Row(
+                            children: [
+                              if (peer.countryFlag != null) ...[
+                                Tooltip(
+                                  message:
+                                      peer.countryName ?? peer.countryCode!,
+                                  child: Text(
+                                    peer.countryFlag!,
+                                    style: const TextStyle(fontSize: 14),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  peer.endpoint,
+                                  style: TextStyle(
+                                    color: colors.tablePrimaryTextColor,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    fontFamily: 'monospace',
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 2),
                           Text(

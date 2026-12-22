@@ -177,6 +177,8 @@ pub struct PeerItem {
     #[serde(default)]
     pub client_id: String,
     #[serde(default)]
+    pub country_code: Option<String>,
+    #[serde(default)]
     pub state: String,
     #[serde(default)]
     pub downloaded_bytes: u64,

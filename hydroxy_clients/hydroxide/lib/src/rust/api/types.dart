@@ -13,6 +13,7 @@ class FrbPeerStats {
   final String ipAddr;
   final int port;
   final String clientId;
+  final String? countryCode;
   final String state;
   final double progress;
   final BigInt downloadedBytes;
@@ -26,6 +27,7 @@ class FrbPeerStats {
     required this.ipAddr,
     required this.port,
     required this.clientId,
+    this.countryCode,
     required this.state,
     required this.progress,
     required this.downloadedBytes,
@@ -41,6 +43,7 @@ class FrbPeerStats {
       ipAddr.hashCode ^
       port.hashCode ^
       clientId.hashCode ^
+      countryCode.hashCode ^
       state.hashCode ^
       progress.hashCode ^
       downloadedBytes.hashCode ^
@@ -58,6 +61,7 @@ class FrbPeerStats {
           ipAddr == other.ipAddr &&
           port == other.port &&
           clientId == other.clientId &&
+          countryCode == other.countryCode &&
           state == other.state &&
           progress == other.progress &&
           downloadedBytes == other.downloadedBytes &&

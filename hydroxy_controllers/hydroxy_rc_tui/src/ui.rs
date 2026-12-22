@@ -755,6 +755,7 @@ fn draw_peers_tab(
 
     let header = Row::new(vec![
         Cell::from("IP:Port"),
+        Cell::from("CC"),
         Cell::from("Client"),
         Cell::from("State"),
         Cell::from("Progress"),
@@ -789,11 +790,14 @@ fn draw_peers_tab(
                 peer.client_id.clone()
             };
 
+            let country = peer.country_code.as_deref().unwrap_or("--").to_string();
+
             Row::new(vec![
                 Cell::from(Span::styled(
                     peer.endpoint(),
                     Style::default().fg(p.text_primary),
                 )),
+                Cell::from(Span::styled(country, Style::default().fg(p.text_secondary))),
                 Cell::from(Span::styled(client, Style::default().fg(p.text_secondary))),
                 Cell::from(Span::styled(
                     peer.state.clone(),
@@ -818,6 +822,7 @@ fn draw_peers_tab(
 
     let widths = [
         Constraint::Length(21),
+        Constraint::Length(4),
         Constraint::Length(16),
         Constraint::Length(12),
         Constraint::Length(9),
