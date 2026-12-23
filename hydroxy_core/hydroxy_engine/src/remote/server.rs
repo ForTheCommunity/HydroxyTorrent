@@ -19,11 +19,11 @@ use crate::{
     control::TorrentControlRegistry,
     remote::api::{
         ServerState, add_magnet_handler, auth_middleware, auth_status_handler,
-        create_category_handler, delete_category_handler, get_logs, get_minor_logs, get_storages,
-        get_system_stats, get_torrent_detail, get_torrents, login_handler, logout_handler,
-        pause_torrent, reannounce_torrent, recheck_torrent, remove_torrent, resume_torrent,
-        set_file_priorities_handler, set_sequential_download, shutdown_daemon,
-        unsubscribe_minor_logs, upload_torrent_handler,
+        create_category_handler, delete_category_handler, fetch_magnet_metadata_handler, get_logs,
+        get_minor_logs, get_storages, get_system_stats, get_torrent_detail, get_torrents,
+        login_handler, logout_handler, pause_torrent, reannounce_torrent, recheck_torrent,
+        remove_torrent, resume_torrent, set_file_priorities_handler, set_sequential_download,
+        shutdown_daemon, unsubscribe_minor_logs, upload_torrent_handler,
     },
     stats::stats_registry::StatsRegistry,
 };
@@ -53,6 +53,10 @@ pub async fn start_server(
         .route("/auth/status", get(auth_status_handler))
         .route("/torrents", get(get_torrents))
         .route("/torrents/magnet", post(add_magnet_handler))
+        .route(
+            "/torrents/magnet/metadata",
+            post(fetch_magnet_metadata_handler),
+        )
         .route(
             "/torrents/upload",
             post(upload_torrent_handler).layer(DefaultBodyLimit::max(48 * 1024 * 1024)),

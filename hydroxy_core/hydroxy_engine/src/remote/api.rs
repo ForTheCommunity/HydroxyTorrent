@@ -719,11 +719,20 @@ pub async fn remove_dottorrent_from_dir(dir: &std::path::Path, target_info_hash:
 }
 
 pub async fn remove_state_file(state_dir: &std::path::Path, info_hash: &str) {
-    let variations = [
+    let mut variations = vec![
         state_dir.join(format!("{}.hot_state", info_hash)),
         state_dir.join(format!("{}.hot_state", info_hash.to_ascii_lowercase())),
         state_dir.join(format!("{}.hot_state", info_hash.to_ascii_uppercase())),
+        state_dir.join(format!("{}.parts", info_hash)),
+        state_dir.join(format!("{}.parts", info_hash.to_ascii_lowercase())),
+        state_dir.join(format!("{}.parts", info_hash.to_ascii_uppercase())),
     ];
+    if let Some(data_dir) = state_dir.parent() {
+        let parts_dir = data_dir.join("parts");
+        variations.push(parts_dir.join(format!("{}.parts", info_hash)));
+        variations.push(parts_dir.join(format!("{}.parts", info_hash.to_ascii_lowercase())));
+        variations.push(parts_dir.join(format!("{}.parts", info_hash.to_ascii_uppercase())));
+    }
     for p in &variations {
         if android_saf::is_saf_path_ref(p) {
             let del = p.to_string_lossy().to_string();
@@ -1471,6 +1480,45 @@ pub async fn add_magnet_handler(
 }
 
 #[derive(Debug, serde::Deserialize)]
+pub struct FetchMagnetMetadataPayload {
+    pub magnet_uri: String,
+    #[serde(default = "default_magnet_metadata_timeout")]
+    pub timeout_secs: u64,
+}
+
+fn default_magnet_metadata_timeout() -> u64 {
+    30
+}
+
+pub async fn fetch_magnet_metadata_handler(
+    State(state): State<Arc<ServerState>>,
+    Json(payload): Json<FetchMagnetMetadataPayload>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let dht_handle = state.torrent_controls.dht_handle();
+    let (name, torrent_bytes) = crate::ut_metadata::fetch_magnet_metadata_bytes(
+        &payload.magnet_uri,
+        dht_handle,
+        payload.timeout_secs,
+    )
+    .await
+    .map_err(|msg| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+    })?;
+
+    use base64::Engine;
+    let torrent_base64 = base64::engine::general_purpose::STANDARD.encode(&torrent_bytes);
+
+    Ok(Json(serde_json::json!({
+        "status": "ok",
+        "name": name,
+        "torrent_base64": torrent_base64,
+    })))
+}
+
+#[derive(Debug, serde::Deserialize)]
 pub struct UploadTorrentPayload {
     #[serde(default)]
     pub filename: String,
@@ -1480,6 +1528,8 @@ pub struct UploadTorrentPayload {
     pub category: String,
     #[serde(default)]
     pub sequential: bool,
+    #[serde(default)]
+    pub file_priorities: Option<Vec<u8>>,
 }
 
 pub async fn upload_torrent_handler(
@@ -1550,7 +1600,7 @@ pub async fn upload_torrent_handler(
 
     let (watch_cat_dir, _) = ensure_reflected_category_dirs(storage, &clean_category).await?;
 
-    if payload.sequential {
+    if payload.sequential || payload.file_priorities.is_some() {
         let mut hot = hydroxy_state::TorrentState::load_state(&ih_hex, &torrent_info)
             .await
             .map_err(|e| {
@@ -1559,7 +1609,21 @@ pub async fn upload_torrent_handler(
                     Json(serde_json::json!({ "error": format!("Failed to initialize torrent state: {}", e) })),
                 )
             })?;
-        hot.sequential = 1;
+        if payload.sequential {
+            hot.sequential = 1;
+        }
+        if let Some(ref prios) = payload.file_priorities {
+            let file_count = torrent_info.info.files.len().max(1);
+            hot.file_priority = (0..file_count)
+                .map(|i| {
+                    prios
+                        .get(i)
+                        .copied()
+                        .map(hydroxy_state::limit_file_priority)
+                        .unwrap_or(hydroxy_state::FILE_PRIORITY_NORMAL)
+                })
+                .collect();
+        }
         let _ = hydroxy_state::TorrentState::save_state(hot).await;
     }
 
@@ -2155,6 +2219,7 @@ mod tests {
                 storage: "nvme".into(),
                 category: "".into(),
                 sequential: false,
+                file_priorities: None,
             }),
         )
         .await
@@ -2169,6 +2234,7 @@ mod tests {
                 storage: "nvme".into(),
                 category: "Linux/ISOs".into(),
                 sequential: false,
+                file_priorities: None,
             }),
         )
         .await

@@ -10,6 +10,7 @@ crate-type = ["cdylib", "staticlib"]
 flutter_rust_bridge = "=2.13.0"
 hydroxy_config = { path = "../../../hydroxy_core/hydroxy_config" }
 hydroxy_engine = { path = "../../../hydroxy_core/hydroxy_engine" }
+hydroxy_state = { path = "../../../hydroxy_core/hydroxy_state" }
 hydroxy_storage_io = { path = "../../../hydroxy_core/hydroxy_storage_io" }
 hydroxy_utils = { path = "../../../hydroxy_core/hydroxy_utils" }
 tokio = { version = "1.49.0", features = ["full"] }

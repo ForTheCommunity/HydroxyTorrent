@@ -1129,6 +1129,7 @@ dependencies = [
  "flutter_rust_bridge",
  "hydroxy_config",
  "hydroxy_engine",
+ "hydroxy_state",
  "hydroxy_storage_io",
  "hydroxy_utils",
  "tokio",

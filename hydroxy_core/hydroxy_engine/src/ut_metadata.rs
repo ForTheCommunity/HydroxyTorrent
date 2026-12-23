@@ -330,7 +330,8 @@ impl MetadataCollector {
         if let Some(sz) = total_size {
             if let Some(cand) = guard.candidates.get_mut(&sz) {
                 let idx = piece as usize;
-                if idx < cand.chunks.len() && matches!(cand.chunks[idx], MetaChunkState::InFlight(_))
+                if idx < cand.chunks.len()
+                    && matches!(cand.chunks[idx], MetaChunkState::InFlight(_))
                 {
                     cand.chunks[idx] = MetaChunkState::Missing;
                 }
@@ -338,7 +339,8 @@ impl MetadataCollector {
         } else {
             for cand in guard.candidates.values_mut() {
                 let idx = piece as usize;
-                if idx < cand.chunks.len() && matches!(cand.chunks[idx], MetaChunkState::InFlight(_))
+                if idx < cand.chunks.len()
+                    && matches!(cand.chunks[idx], MetaChunkState::InFlight(_))
                 {
                     cand.chunks[idx] = MetaChunkState::Missing;
                 }
@@ -346,12 +348,7 @@ impl MetadataCollector {
         }
     }
 
-    pub async fn on_data(
-        &self,
-        piece: u32,
-        total_size: usize,
-        data: &[u8],
-    ) -> MetadataDataOutcome {
+    pub async fn on_data(&self, piece: u32, total_size: usize, data: &[u8]) -> MetadataDataOutcome {
         if total_size == 0 || total_size > MAX_METADATA_SIZE {
             return MetadataDataOutcome::Ignored;
         }
@@ -778,6 +775,185 @@ impl MetadataPeerSession {
             }
         }
     }
+}
+
+/// Fetches BEP 0009 (`ut_metadata`) for a Magnet URI without starting piece downloads,
+/// returning `(torrent_name, synthesized_torrent_bytes)` so the UI can display a
+/// qBittorrent-style file selection tree before adding the torrent.
+pub async fn fetch_magnet_metadata_bytes(
+    magnet_uri: &str,
+    dht_handle: Option<DHTHandle>,
+    timeout_secs: u64,
+) -> Result<(String, Vec<u8>), String> {
+    let magnet = hydroxy_utils::magnet::MagnetUri::parse(magnet_uri.trim())
+        .map_err(|e| format!("Invalid magnet URI: {e}"))?;
+
+    let info_hash = magnet.info_hash;
+    let info_hash_sha1 = hydroxy_utils::torrent_info::OtherInfos::to_sha1(&info_hash);
+    let session_peer_id = hydroxy_utils::get_peer_id();
+    let collector = Arc::new(MetadataCollector::new(info_hash));
+    let temp_stats = Arc::new(StatsRegistry::new());
+    let connected_peer_ids = Arc::new(Mutex::new(HashSet::<[u8; 20]>::new()));
+
+    let (peer_tx, mut peer_rx) = mpsc::channel::<Vec<Peer>>(256);
+    let mut bg_tasks: tokio::task::JoinSet<()> = tokio::task::JoinSet::new();
+    let mut worker_set: tokio::task::JoinSet<(IpAddr, u16)> = tokio::task::JoinSet::new();
+    let mut connected_peers: HashSet<(IpAddr, u16)> = HashSet::new();
+    let mut seen_peers: HashSet<(IpAddr, u16)> = HashSet::new();
+    let mut peer_pool: std::collections::VecDeque<Peer> = std::collections::VecDeque::new();
+
+    for hint in &magnet.peer_addrs {
+        let ip = Peer::normalize_ip(hint.ip());
+        let port = hint.port();
+        if port != 0 && Peer::is_valid_peer_ip(ip) && seen_peers.insert((ip, port)) {
+            peer_pool.push_back(Peer { ip_addr: ip, port });
+        }
+    }
+
+    // 1. Query DHT for peers
+    if let Some(dht) = dht_handle.clone() {
+        let dht_peer_tx = peer_tx.clone();
+        bg_tasks.spawn(async move {
+            for _ in 0..10 {
+                if dht.routing_table_size().await.0 > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+            let (raw_tx, mut raw_rx) = mpsc::channel::<std::net::SocketAddr>(128);
+            let bridge = tokio::spawn(async move {
+                let mut batch = Vec::new();
+                while let Some(addr) = raw_rx.recv().await {
+                    let ip = Peer::normalize_ip(addr.ip());
+                    let port = addr.port();
+                    if port == 0 || !Peer::is_valid_peer_ip(ip) {
+                        continue;
+                    }
+                    batch.push(Peer { ip_addr: ip, port });
+                    if batch.len() >= 8 {
+                        let _ = dht_peer_tx.send(std::mem::take(&mut batch)).await;
+                    }
+                }
+                if !batch.is_empty() {
+                    let _ = dht_peer_tx.send(batch).await;
+                }
+            });
+            let _ = dht
+                .announce_peer_streaming(info_hash, 0, false, raw_tx)
+                .await;
+            let _ = bridge.await;
+        });
+    }
+
+    // 2. Query embedded magnet trackers in parallel
+    for url in magnet.trackers.iter().take(12) {
+        let tracker_url = url.clone();
+        let tr_peer_tx = peer_tx.clone();
+        bg_tasks.spawn(async move {
+            let tracker = hydroxy_tracker::Tracker {
+                announce_url: tracker_url,
+                downloaded: 0,
+                uploaded: 0,
+                remaining_size: 16_384,
+                info_hash,
+                peer_id: session_peer_id,
+                port: "6881".to_string(),
+                event: Some(hydroxy_tracker::TrackerEvents::Started),
+            };
+            if let Ok(Ok(resp)) =
+                tokio::time::timeout(Duration::from_secs(12), tracker.announce()).await
+            {
+                let valid: Vec<Peer> = resp
+                    .all_peers()
+                    .into_iter()
+                    .filter(|p| {
+                        p.port != 0 && Peer::is_valid_peer_ip(Peer::normalize_ip(p.ip_addr))
+                    })
+                    .collect();
+                if !valid.is_empty() {
+                    let _ = tr_peer_tx.send(valid).await;
+                }
+            }
+        });
+    }
+
+    const MAX_PREVIEW_PEERS: usize = 32;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(timeout_secs.clamp(5, 60));
+
+    let verified_info: Option<Vec<u8>> = loop {
+        if let Some(raw) = collector.take_verified().await {
+            break Some(raw);
+        }
+
+        while connected_peers.len() < MAX_PREVIEW_PEERS {
+            let Some(peer) = peer_pool.pop_front() else {
+                break;
+            };
+            let ip = Peer::normalize_ip(peer.ip_addr);
+            let port = peer.port;
+            if !connected_peers.insert((ip, port)) {
+                continue;
+            }
+            let worker = MetadataPeerSession {
+                ip_addr: ip,
+                port,
+                info_hash,
+                info_hash_sha1: info_hash_sha1.clone(),
+                session_peer_id,
+                collector: Arc::clone(&collector),
+                stats_registry: Arc::clone(&temp_stats),
+                connected_peer_ids: Arc::clone(&connected_peer_ids),
+                peer_tx: peer_tx.clone(),
+                dht_handle: dht_handle.clone(),
+            };
+            worker_set.spawn(async move {
+                let _ = worker.start_outbound().await;
+                (ip, port)
+            });
+        }
+
+        tokio::select! {
+            _ = collector.completed_notify().notified() => {
+                break collector.take_verified().await;
+            }
+            _ = tokio::time::sleep_until(deadline) => {
+                break collector.take_verified().await;
+            }
+            Some(batch) = peer_rx.recv() => {
+                for p in batch {
+                    let ip = Peer::normalize_ip(p.ip_addr);
+                    if p.port != 0 && Peer::is_valid_peer_ip(ip) && seen_peers.insert((ip, p.port)) {
+                        peer_pool.push_back(Peer { ip_addr: ip, port: p.port });
+                    }
+                }
+            }
+            Some(joined) = worker_set.join_next(), if !worker_set.is_empty() => {
+                if let Ok((ip, port)) = joined {
+                    connected_peers.remove(&(ip, port));
+                }
+                if let Some(raw) = collector.take_verified().await {
+                    break Some(raw);
+                }
+            }
+        }
+    };
+
+    worker_set.abort_all();
+    bg_tasks.abort_all();
+
+    let raw_info = verified_info.ok_or_else(|| {
+        "Timed out fetching metadata from peers. You can still click 'Add Magnet' to add it and let it fetch in the background.".to_string()
+    })?;
+
+    let (torrent_bytes, torrent_info) =
+        hydroxy_utils::torrent_info::TorrentInfo::synthesize_torrent_bytes(
+            &raw_info,
+            &magnet.trackers,
+            &magnet.webseeds,
+        )
+        .map_err(|e| format!("Failed to synthesize torrent metadata: {e}"))?;
+
+    Ok((torrent_info.info.name, torrent_bytes))
 }
 
 #[cfg(test)]

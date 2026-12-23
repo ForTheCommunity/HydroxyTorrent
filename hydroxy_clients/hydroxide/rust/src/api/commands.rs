@@ -92,6 +92,26 @@ pub fn set_sequential_cmd(info_hash: String, sequential: bool) -> bool {
     })
 }
 
+pub fn set_file_priorities_cmd(info_hash: String, file_ids: Vec<u32>, priorities: Vec<u8>) -> bool {
+    let Some(state) = get_engine_state() else {
+        return false;
+    };
+    let updates: Vec<(usize, u8)> = file_ids
+        .into_iter()
+        .zip(priorities)
+        .map(|(id, p)| (id as usize, p.min(3)))
+        .collect();
+    if updates.is_empty() {
+        return false;
+    }
+    state.runtime.block_on(async {
+        state
+            .controls
+            .send_command(&info_hash, TorrentCommand::SetFilePriorities(updates))
+            .await
+    })
+}
+
 pub fn remove_torrent_cmd(info_hash: String, delete_files: bool) -> bool {
     let Some(state) = get_engine_state() else {
         return false;
@@ -174,6 +194,8 @@ pub fn add_torrent_bytes_cmd(
     bytes: Vec<u8>,
     storage: String,
     category: String,
+    sequential: bool,
+    file_priorities: Option<Vec<u8>>,
 ) -> Result<String, String> {
     let Some(state) = get_engine_state() else {
         return Err("Engine is not initialized yet.".to_string());
@@ -182,6 +204,34 @@ pub fn add_torrent_bytes_cmd(
     let parsed = hydroxy_utils::torrent_info::TorrentInfo::parse_torrent_file(bytes.clone())
         .map_err(|e| format!("Invalid .torrent file: {e}"))?;
     let info_hash = hydroxy_utils::torrent_info::OtherInfos::to_sha1(&parsed.other_infos.info_hash);
+
+    if sequential || file_priorities.is_some() {
+        let parsed_for_state = parsed.clone();
+        let ih_for_state = info_hash.clone();
+        let prios_for_state = file_priorities.clone();
+        state.runtime.block_on(async move {
+            if let Ok(mut hot) =
+                hydroxy_state::TorrentState::load_state(&ih_for_state, &parsed_for_state).await
+            {
+                if sequential {
+                    hot.sequential = 1;
+                }
+                if let Some(ref prios) = prios_for_state {
+                    let file_count = parsed_for_state.info.files.len().max(1);
+                    hot.file_priority = (0..file_count)
+                        .map(|i| {
+                            prios
+                                .get(i)
+                                .copied()
+                                .map(hydroxy_state::limit_file_priority)
+                                .unwrap_or(hydroxy_state::FILE_PRIORITY_NORMAL)
+                        })
+                        .collect();
+                }
+                let _ = hydroxy_state::TorrentState::save_state(hot).await;
+            }
+        });
+    }
 
     let config = HydroxyConfig::init().map_err(|e| e.to_string())?;
     let target_storage = config
@@ -250,7 +300,23 @@ pub fn add_torrent_file_cmd(
         .unwrap_or("added.torrent")
         .to_string();
 
-    add_torrent_bytes_cmd(file_name, bytes, storage, category)
+    add_torrent_bytes_cmd(file_name, bytes, storage, category, false, None)
+}
+
+pub fn fetch_magnet_metadata_cmd(magnet_uri: String, timeout_secs: u32) -> Result<Vec<u8>, String> {
+    let Some(state) = get_engine_state() else {
+        return Err("Engine is not initialized yet.".to_string());
+    };
+    let dht_handle = state.controls.dht_handle();
+    let (_name, bytes) = state.runtime.block_on(async {
+        hydroxy_engine::ut_metadata::fetch_magnet_metadata_bytes(
+            &magnet_uri,
+            dht_handle,
+            timeout_secs as u64,
+        )
+        .await
+    })?;
+    Ok(bytes)
 }
 
 pub fn add_magnet_cmd(
@@ -322,7 +388,9 @@ pub fn add_magnet_cmd(
         let dest_file = dest_dir.join(format!("{ih_hex}.magnet"));
         if is_saf {
             android_saf::saf_write_bytes(&dest_file.to_string_lossy(), content.as_bytes())
-                .map_err(|e| format!("Failed to save .magnet file into SAF watch directory: {e}"))?;
+                .map_err(|e| {
+                    format!("Failed to save .magnet file into SAF watch directory: {e}")
+                })?;
         } else {
             std::fs::write(&dest_file, content.as_bytes())
                 .map_err(|e| format!("Failed to save .magnet file into watch directory: {e}"))?;

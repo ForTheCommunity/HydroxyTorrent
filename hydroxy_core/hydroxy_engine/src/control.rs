@@ -21,6 +21,7 @@ pub struct TorrentControlRegistry {
     shutdown_notify: Arc<Notify>,
     empty_notify: Arc<Notify>,
     rescan_notify: Arc<Notify>,
+    dht_handle: std::sync::RwLock<Option<hydroxy_dht::DHTHandle>>,
 }
 
 impl Default for TorrentControlRegistry {
@@ -31,6 +32,7 @@ impl Default for TorrentControlRegistry {
             shutdown_notify: Arc::new(Notify::new()),
             empty_notify: Arc::new(Notify::new()),
             rescan_notify: Arc::new(Notify::new()),
+            dht_handle: std::sync::RwLock::new(None),
         }
     }
 }
@@ -42,6 +44,16 @@ impl TorrentControlRegistry {
 
     pub fn is_shutting_down(&self) -> bool {
         self.shutting_down.load(Ordering::SeqCst)
+    }
+
+    pub fn set_dht_handle(&self, handle: Option<hydroxy_dht::DHTHandle>) {
+        if let Ok(mut guard) = self.dht_handle.write() {
+            *guard = handle;
+        }
+    }
+
+    pub fn dht_handle(&self) -> Option<hydroxy_dht::DHTHandle> {
+        self.dht_handle.read().ok().and_then(|g| g.clone())
     }
 
     pub fn shutdown_notify(&self) -> Arc<Notify> {

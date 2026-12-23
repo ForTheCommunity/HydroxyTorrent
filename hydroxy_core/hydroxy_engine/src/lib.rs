@@ -148,6 +148,7 @@ impl HydroxyEngine {
             info!(target: "major", "DHT trackerless peer discovery disabled by configuration");
             None
         };
+        control_registry.set_dht_handle(dht_handle.clone());
 
         let lpd_handle = if config.network_config.lpd_enabled {
             let lpd_cfg = crate::lpd::LPDConfig {

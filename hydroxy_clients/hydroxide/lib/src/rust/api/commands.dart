@@ -29,6 +29,16 @@ Future<bool> setSequentialCmd({
   sequential: sequential,
 );
 
+Future<bool> setFilePrioritiesCmd({
+  required String infoHash,
+  required List<int> fileIds,
+  required List<int> priorities,
+}) => RustLib.instance.api.crateApiCommandsSetFilePrioritiesCmd(
+  infoHash: infoHash,
+  fileIds: fileIds,
+  priorities: priorities,
+);
+
 Future<bool> removeTorrentCmd({
   required String infoHash,
   required bool deleteFiles,
@@ -42,11 +52,15 @@ Future<String> addTorrentBytesCmd({
   required List<int> bytes,
   required String storage,
   required String category,
+  required bool sequential,
+  Uint8List? filePriorities,
 }) => RustLib.instance.api.crateApiCommandsAddTorrentBytesCmd(
   fileName: fileName,
   bytes: bytes,
   storage: storage,
   category: category,
+  sequential: sequential,
+  filePriorities: filePriorities,
 );
 
 Future<String> addTorrentFileCmd({
@@ -57,6 +71,14 @@ Future<String> addTorrentFileCmd({
   filePath: filePath,
   storage: storage,
   category: category,
+);
+
+Future<Uint8List> fetchMagnetMetadataCmd({
+  required String magnetUri,
+  required int timeoutSecs,
+}) => RustLib.instance.api.crateApiCommandsFetchMagnetMetadataCmd(
+  magnetUri: magnetUri,
+  timeoutSecs: timeoutSecs,
 );
 
 Future<String> addMagnetCmd({
