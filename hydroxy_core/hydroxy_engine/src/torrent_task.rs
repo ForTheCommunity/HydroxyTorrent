@@ -6,7 +6,9 @@ use std::{
 
 use hydroxy_dht::DHTHandle;
 use hydroxy_state::TorrentState;
-use hydroxy_storage_io::{android_saf, file_region::FileRegion};
+use hydroxy_storage_io::{
+    android_saf, file_region::FileRegion, parts_file::PartsFile, piece_io::PieceIO,
+};
 
 use hydroxy_tracker::{Peer, Tracker, TrackerEvents};
 use hydroxy_utils::{
@@ -768,7 +770,7 @@ impl TorrentTask {
         };
 
         // filemap
-        let initial_file_map = FileRegion::build_file_map(&torrent_info, &active_root_dir);
+        let mut initial_file_map = FileRegion::build_file_map(&torrent_info, &active_root_dir);
         let file_spans: Vec<(u64, u64)> = initial_file_map
             .iter()
             .map(|r| (r.offset_in_torrent, r.length))
@@ -779,7 +781,22 @@ impl TorrentTask {
                 .file_priority
                 .resize(initial_file_map.len(), hydroxy_state::FILE_PRIORITY_NORMAL);
         }
+        for (i, region) in initial_file_map.iter_mut().enumerate() {
+            region.skipped = hot_state
+                .file_priority
+                .get(i)
+                .copied()
+                .unwrap_or(hydroxy_state::FILE_PRIORITY_NORMAL)
+                == hydroxy_state::FILE_PRIORITY_SKIP;
+        }
         let file_map = Arc::new(RwLock::new(initial_file_map));
+        let parts_file: Option<Arc<PartsFile>> = match hydroxy_config::HydroxyConfig::parts_dir() {
+            Ok(parts_dir) => {
+                let parts_path = parts_dir.join(format!("{}.parts", info_hash_sha1));
+                Some(Arc::new(PartsFile::load(parts_path).await))
+            }
+            Err(_) => None,
+        };
         let total_pieces = torrent_info.info.pieces.len() / 20;
         let piece_length = torrent_info.info.piece_length as u32;
         let torrent_name = torrent_info.info.name.clone();
@@ -920,6 +937,7 @@ impl TorrentTask {
                 piece_length,
                 total_torrent_size,
                 total_pieces,
+                parts_file.as_deref(),
             )
             .await;
             drop(map_guard);
@@ -1104,6 +1122,7 @@ impl TorrentTask {
                 &piece_hashes,
                 &piece_allocator,
                 &file_map,
+                &parts_file,
                 &torrent_state,
                 &self.stats_registry,
                 have_tx.clone(),
@@ -1567,6 +1586,48 @@ impl TorrentTask {
                                 snapshot
                             };
 
+                            // Keep `file_map[i].skipped` in sync and flush any `.parts`
+                            // boundary pieces into newly un-skipped files.
+                            {
+                                let mut map = file_map.write().await;
+                                for (i, region) in map.iter_mut().enumerate() {
+                                    region.skipped = updated_file_priorities
+                                        .get(i)
+                                        .copied()
+                                        .unwrap_or(hydroxy_state::FILE_PRIORITY_NORMAL)
+                                        == hydroxy_state::FILE_PRIORITY_SKIP;
+                                }
+                            }
+                            if let Some(ref pf) = parts_file {
+                                let cached = pf.all_pieces().await;
+                                if !cached.is_empty() {
+                                    let map = file_map.read().await;
+                                    let mut to_prune = Vec::new();
+                                    for (p_idx, p_data) in cached {
+                                        let _ = PieceIO::write_piece_to_disk_with_parts(
+                                            &*map,
+                                            p_idx,
+                                            piece_length,
+                                            &p_data,
+                                            None,
+                                        )
+                                        .await;
+                                        let p_start = p_idx as u64 * piece_length as u64;
+                                        let p_end = p_start + p_data.len() as u64;
+                                        let still_overlaps_skipped = map.iter().any(|r| {
+                                            r.skipped
+                                                && p_start < (r.offset_in_torrent + r.length)
+                                                && p_end > r.offset_in_torrent
+                                        });
+                                        if !still_overlaps_skipped {
+                                            to_prune.push(p_idx);
+                                        }
+                                    }
+                                    drop(map);
+                                    let _ = pf.remove_pieces(&to_prune).await;
+                                }
+                            }
+
                             let piece_prios = PieceAllocator::compute_piece_priorities(
                                 &file_spans,
                                 &updated_file_priorities,
@@ -1675,6 +1736,7 @@ impl TorrentTask {
                                         &piece_hashes,
                                         &piece_allocator,
                                         &file_map,
+                                        &parts_file,
                                         &torrent_state,
                                         &self.stats_registry,
                                         have_tx.clone(),
@@ -1697,6 +1759,7 @@ impl TorrentTask {
                                         &raw_info_bytes,
                                         &piece_allocator,
                                         &file_map,
+                                        &parts_file,
                                         &torrent_state,
                                         &self.stats_registry,
                                         have_tx.clone(),
@@ -1789,6 +1852,7 @@ impl TorrentTask {
                                     piece_length,
                                     total_torrent_size,
                                     total_pieces,
+                                    parts_file.as_deref(),
                                 ).await
                             };
 
@@ -1881,6 +1945,7 @@ impl TorrentTask {
                                         &piece_hashes,
                                         &piece_allocator,
                                         &file_map,
+                                        &parts_file,
                                         &torrent_state,
                                         &self.stats_registry,
                                         have_tx.clone(),
@@ -1903,6 +1968,7 @@ impl TorrentTask {
                                         &raw_info_bytes,
                                         &piece_allocator,
                                         &file_map,
+                                        &parts_file,
                                         &torrent_state,
                                         &self.stats_registry,
                                         have_tx.clone(),
@@ -2079,6 +2145,7 @@ impl TorrentTask {
                             &piece_hashes,
                             &piece_allocator,
                             &file_map,
+                            &parts_file,
                             &torrent_state,
                             &self.stats_registry,
                             have_tx.clone(),
@@ -2102,6 +2169,7 @@ impl TorrentTask {
                             &raw_info_bytes,
                             &piece_allocator,
                             &file_map,
+                            &parts_file,
                             &torrent_state,
                             &self.stats_registry,
                             have_tx.clone(),
@@ -2195,6 +2263,7 @@ impl TorrentTask {
                             &raw_info_bytes,
                             &piece_allocator,
                             &file_map,
+                            &parts_file,
                             &torrent_state,
                             &self.stats_registry,
                             have_tx.clone(),
@@ -2253,6 +2322,7 @@ impl TorrentTask {
                                 &raw_info_bytes,
                                 &piece_allocator,
                                 &file_map,
+                                &parts_file,
                                 &torrent_state,
                                 &self.stats_registry,
                                 have_tx.clone(),
@@ -2325,6 +2395,7 @@ impl TorrentTask {
                                         &raw_info_bytes,
                                         &piece_allocator,
                                         &file_map,
+                                        &parts_file,
                                         &torrent_state,
                                         &self.stats_registry,
                                         have_tx.clone(),
@@ -2612,6 +2683,7 @@ impl TorrentTask {
         raw_info_bytes: &Arc<Vec<u8>>,
         piece_allocator: &Arc<Mutex<PieceAllocator>>,
         file_map: &Arc<RwLock<Vec<FileRegion>>>,
+        parts_file: &Option<Arc<PartsFile>>,
         torrent_state: &Arc<Mutex<TorrentState>>,
         stats_registry: &Arc<StatsRegistry>,
         have_tx: broadcast::Sender<u32>,
@@ -2641,6 +2713,7 @@ impl TorrentTask {
         let piece_allocator = Arc::clone(piece_allocator);
         let torrent_state = Arc::clone(torrent_state);
         let file_map = Arc::clone(file_map);
+        let parts_file = parts_file.clone();
         let stats_registry = Arc::clone(stats_registry);
         let piece_hashes = Arc::clone(piece_hashes);
         let raw_info_bytes = Arc::clone(raw_info_bytes);
@@ -2680,6 +2753,7 @@ impl TorrentTask {
                 piece_hashes,
                 raw_info_bytes,
                 file_map,
+                parts_file,
                 torrent_state,
                 pending_requests: 0,
                 current_piece: None,
@@ -2747,6 +2821,7 @@ impl TorrentTask {
         raw_info_bytes: &Arc<Vec<u8>>,
         piece_allocator: &Arc<Mutex<PieceAllocator>>,
         file_map: &Arc<RwLock<Vec<FileRegion>>>,
+        parts_file: &Option<Arc<PartsFile>>,
         torrent_state: &Arc<Mutex<TorrentState>>,
         stats_registry: &Arc<StatsRegistry>,
         have_tx: broadcast::Sender<u32>,
@@ -2773,6 +2848,7 @@ impl TorrentTask {
         let piece_allocator = Arc::clone(piece_allocator);
         let torrent_state = Arc::clone(torrent_state);
         let file_map = Arc::clone(file_map);
+        let parts_file = parts_file.clone();
         let stats_registry = Arc::clone(stats_registry);
         let piece_hashes = Arc::clone(piece_hashes);
         let raw_info_bytes = Arc::clone(raw_info_bytes);
@@ -2807,6 +2883,7 @@ impl TorrentTask {
                 piece_hashes,
                 raw_info_bytes,
                 file_map,
+                parts_file,
                 torrent_state,
                 pending_requests: 0,
                 current_piece: None,
@@ -2941,6 +3018,7 @@ impl TorrentTask {
         piece_hashes: &Arc<Vec<u8>>,
         piece_allocator: &Arc<Mutex<PieceAllocator>>,
         file_map: &Arc<RwLock<Vec<FileRegion>>>,
+        parts_file: &Option<Arc<PartsFile>>,
         torrent_state: &Arc<Mutex<TorrentState>>,
         stats_registry: &Arc<StatsRegistry>,
         have_tx: broadcast::Sender<u32>,
@@ -2962,6 +3040,7 @@ impl TorrentTask {
                 piece_hashes: Arc::clone(piece_hashes),
                 piece_allocator: Arc::clone(piece_allocator),
                 file_map: Arc::clone(file_map),
+                parts_file: parts_file.clone(),
                 torrent_state: Arc::clone(torrent_state),
                 stats_registry: Arc::clone(stats_registry),
                 have_tx: have_tx.clone(),

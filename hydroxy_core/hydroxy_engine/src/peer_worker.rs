@@ -116,6 +116,7 @@ pub struct PeerWorker {
     pub piece_hashes: Arc<Vec<u8>>,
     pub raw_info_bytes: Arc<Vec<u8>>,
     pub file_map: Arc<RwLock<Vec<FileRegion>>>,
+    pub parts_file: Option<Arc<hydroxy_storage_io::parts_file::PartsFile>>,
     pub torrent_state: Arc<Mutex<TorrentState>>,
     pub pending_requests: u32,
     pub current_piece: Option<u32>,
@@ -1056,8 +1057,14 @@ impl PeerWorker {
                     // write to disk without cloning FileRegion vector
                     {
                         let map = self.file_map.read().await;
-                        PieceIO::write_piece_to_disk(&*map, index, self.piece_length, &assembled)
-                            .await?;
+                        PieceIO::write_piece_to_disk_with_parts(
+                            &*map,
+                            index,
+                            self.piece_length,
+                            &assembled,
+                            self.parts_file.as_deref(),
+                        )
+                        .await?;
                     }
                     drop(assembled);
 
@@ -1170,13 +1177,14 @@ impl PeerWorker {
                 if is_complete {
                     let block_opt = {
                         let map = self.file_map.read().await;
-                        PieceIO::read_block_from_disk(
+                        PieceIO::read_block_from_disk_with_parts(
                             &*map,
                             index,
                             begin,
                             length,
                             self.piece_length,
                             self.total_torrent_size,
+                            self.parts_file.as_deref(),
                         )
                         .await
                     };
@@ -1597,6 +1605,7 @@ mod tests {
             piece_hashes: Arc::new(vec![0u8; total_pieces * 20]),
             raw_info_bytes: Arc::new(Vec::new()),
             file_map: Arc::new(RwLock::new(Vec::new())),
+            parts_file: None,
             torrent_state: Arc::new(Mutex::new(state)),
             pending_requests: 0,
             current_piece: None,

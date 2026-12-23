@@ -1,4 +1,6 @@
-use hydroxy_storage_io::{android_saf, file_region::FileRegion, piece_io::PieceIO};
+use hydroxy_storage_io::{
+    android_saf, file_region::FileRegion, parts_file::PartsFile, piece_io::PieceIO,
+};
 use sha1::{Digest, Sha1};
 use std::path::Path;
 use tracing::info;
@@ -15,6 +17,7 @@ pub async fn verify_torrent_data_on_disk(
     piece_length: u32,
     total_torrent_size: u64,
     total_pieces: usize,
+    parts_file: Option<&PartsFile>,
 ) -> RecheckResult {
     let num_bytes = (total_pieces + 7) / 8;
     let mut bitfield = vec![0u8; num_bytes];
@@ -50,11 +53,12 @@ pub async fn verify_torrent_data_on_disk(
     );
 
     for piece_idx in 0..total_pieces {
-        let piece_data_opt = match PieceIO::read_piece_from_disk(
+        let piece_data_opt = match PieceIO::read_piece_from_disk_with_parts(
             file_map,
             piece_idx as u32,
             piece_length,
             total_torrent_size,
+            parts_file,
         )
         .await
         {

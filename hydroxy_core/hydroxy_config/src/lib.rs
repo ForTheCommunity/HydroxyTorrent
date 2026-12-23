@@ -259,7 +259,11 @@ fn update_default_storage_paths_in_toml(
             in_storage = trimmed == "[[storage_config]]";
         }
 
-        if in_storage && !updated_watch && trimmed.starts_with("watch_directory") && trimmed.contains('=') {
+        if in_storage
+            && !updated_watch
+            && trimmed.starts_with("watch_directory")
+            && trimmed.contains('=')
+        {
             out_lines.push(format!(
                 "watch_directory = \"{}\"",
                 escape_toml_basic_string(watch_dir)
@@ -267,7 +271,11 @@ fn update_default_storage_paths_in_toml(
             updated_watch = true;
             continue;
         }
-        if in_storage && !updated_download && trimmed.starts_with("download_directory") && trimmed.contains('=') {
+        if in_storage
+            && !updated_download
+            && trimmed.starts_with("download_directory")
+            && trimmed.contains('=')
+        {
             out_lines.push(format!(
                 "download_directory = \"{}\"",
                 escape_toml_basic_string(download_dir)
@@ -435,6 +443,11 @@ impl HydroxyConfig {
         Ok(data_dir.join("state").to_path_buf())
     }
 
+    pub fn parts_dir() -> Result<PathBuf, ConfigError> {
+        let data_dir = Self::data_dir()?;
+        Ok(data_dir.join("parts").to_path_buf())
+    }
+
     pub fn set_app_dirs(config_dir: PathBuf, data_dir: PathBuf) {
         let _ = APP_PATHS_OVERRIDE.set(AppPathsOverride {
             config_dir,
@@ -524,6 +537,7 @@ impl HydroxyConfig {
                     &config_dir,
                     &watch_dir,
                     &data_dir.join("state"),
+                    &data_dir.join("parts"),
                     &data_dir.join("logs"),
                 ] {
                     let _ = create_dir_all_compat(hidden_dir);
@@ -535,8 +549,8 @@ impl HydroxyConfig {
             let plain_password = auth::generate_random_password(16);
             let hashed_password = auth::hash_password(&plain_password);
 
-            let mut initial_cfg: HydroxyConfig = toml::from_str(Self::default())
-                .map_err(|e| ConfigError::Error(e.to_string()))?;
+            let mut initial_cfg: HydroxyConfig =
+                toml::from_str(Self::default()).map_err(|e| ConfigError::Error(e.to_string()))?;
 
             if let Some(default_storage) = initial_cfg.storage_config.first_mut() {
                 #[cfg(target_os = "android")]
@@ -688,8 +702,8 @@ impl HydroxyConfig {
 
         if changed {
             let config_file = Self::config_file_path()?;
-            let serialized = toml::to_string_pretty(self)
-                .map_err(|e| ConfigError::Error(e.to_string()))?;
+            let serialized =
+                toml::to_string_pretty(self).map_err(|e| ConfigError::Error(e.to_string()))?;
             write_bytes_compat(&config_file, serialized.as_bytes())
                 .map_err(|e| ConfigError::Error(e.to_string()))?;
             if !android_saf::is_saf_path_ref(&config_file) {

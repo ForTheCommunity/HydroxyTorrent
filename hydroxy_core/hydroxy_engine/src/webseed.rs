@@ -312,6 +312,7 @@ pub struct WebSeedWorker {
     pub piece_hashes: Arc<Vec<u8>>,
     pub piece_allocator: Arc<Mutex<PieceAllocator>>,
     pub file_map: Arc<RwLock<Vec<FileRegion>>>,
+    pub parts_file: Option<Arc<hydroxy_storage_io::parts_file::PartsFile>>,
     pub torrent_state: Arc<Mutex<TorrentState>>,
     pub stats_registry: Arc<StatsRegistry>,
     pub have_tx: broadcast::Sender<u32>,
@@ -570,11 +571,12 @@ impl WebSeedWorker {
             // Write verified piece to disk
             let write_res = {
                 let map = self.file_map.read().await;
-                PieceIO::write_piece_to_disk(
+                PieceIO::write_piece_to_disk_with_parts(
                     &*map,
                     piece_idx as u32,
                     self.piece_length,
                     &verified_buf,
+                    self.parts_file.as_deref(),
                 )
                 .await
             };
@@ -933,11 +935,13 @@ mod tests {
                 path: out_f1.to_string_lossy().to_string(),
                 offset_in_torrent: 0,
                 length: 10,
+                skipped: false,
             },
             FileRegion {
                 path: out_f2.to_string_lossy().to_string(),
                 offset_in_torrent: 10,
                 length: 14,
+                skipped: false,
             },
         ]));
 
@@ -1000,6 +1004,7 @@ mod tests {
             piece_hashes: Arc::new(piece_hashes),
             piece_allocator: Arc::clone(&piece_allocator),
             file_map: Arc::clone(&file_map),
+            parts_file: None,
             torrent_state,
             stats_registry: Arc::clone(&stats_registry),
             have_tx,

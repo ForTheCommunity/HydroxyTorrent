@@ -8,10 +8,11 @@ use tokio::{
 };
 use tracing::{info, warn};
 
+pub mod android_saf;
 pub mod errors;
 pub mod file_region;
+pub mod parts_file;
 pub mod piece_io;
-pub mod android_saf;
 
 pub struct TorrentDirData {
     pub dir_name: String,
@@ -57,14 +58,12 @@ pub fn sanitize_category_path(raw: &str, max_depth: usize) -> Result<String, Str
 
     for seg in &segments {
         if seg.starts_with('.') {
-            return Err(format!(
-                "Category folder '{}' cannot start with a dot",
-                seg
-            ));
+            return Err(format!("Category folder '{}' cannot start with a dot", seg));
         }
-        if seg.chars().any(|c| {
-            matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0') || c.is_control()
-        }) {
+        if seg
+            .chars()
+            .any(|c| matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0') || c.is_control())
+        {
             return Err(format!(
                 "Category folder '{}' contains invalid characters",
                 seg
@@ -107,9 +106,10 @@ impl TorrentDirData {
                         download_dir.trim_end_matches('/'),
                         torrent_dir.dir_name.trim_start_matches('/')
                     );
-                    let res = tokio::task::spawn_blocking(move || android_saf::saf_mkdirs(&saf_dir))
-                        .await
-                        .map_err(|e| std::io::Error::other(e.to_string()))?;
+                    let res =
+                        tokio::task::spawn_blocking(move || android_saf::saf_mkdirs(&saf_dir))
+                            .await
+                            .map_err(|e| std::io::Error::other(e.to_string()))?;
                     res?;
                 } else {
                     let dir_path = Path::new(download_dir).join(&torrent_dir.dir_name);
@@ -154,24 +154,23 @@ impl TorrentDirData {
             if android_saf::is_saf_path_ref(current_dir) {
                 let dir_str = current_dir.to_string_lossy().to_string();
                 let dir_for_log = dir_str.clone();
-                let entries = match tokio::task::spawn_blocking(move || {
-                    android_saf::saf_list_dir(&dir_str)
-                })
-                .await
-                {
-                    Ok(Ok(e)) => e,
-                    Ok(Err(e)) => {
-                        warn!("Failed to list SAF directory '{}': {}", dir_for_log, e);
-                        return Ok(());
-                    }
-                    Err(e) => {
-                        warn!(
-                            "Failed to join SAF list_dir task for '{}': {}",
-                            dir_for_log, e
-                        );
-                        return Ok(());
-                    }
-                };
+                let entries =
+                    match tokio::task::spawn_blocking(move || android_saf::saf_list_dir(&dir_str))
+                        .await
+                    {
+                        Ok(Ok(e)) => e,
+                        Ok(Err(e)) => {
+                            warn!("Failed to list SAF directory '{}': {}", dir_for_log, e);
+                            return Ok(());
+                        }
+                        Err(e) => {
+                            warn!(
+                                "Failed to join SAF list_dir task for '{}': {}",
+                                dir_for_log, e
+                            );
+                            return Ok(());
+                        }
+                    };
 
                 let base = current_dir.to_string_lossy();
                 let base_trimmed = base.trim_end_matches('/');
@@ -209,27 +208,23 @@ impl TorrentDirData {
                             .map(|ext| ext.eq_ignore_ascii_case("torrent"))
                             .unwrap_or(false)
                         {
-                            grouped
-                                .entry(rel_dir.to_string())
-                                .or_default()
-                                .0
-                                .push(TorrentFileEntry {
+                            grouped.entry(rel_dir.to_string()).or_default().0.push(
+                                TorrentFileEntry {
                                     path: child_path,
                                     modified: None,
-                                });
+                                },
+                            );
                         } else if !rel_dir.is_empty()
                             && ext_opt
                                 .map(|ext| ext.eq_ignore_ascii_case("magnet"))
                                 .unwrap_or(false)
                         {
-                            grouped
-                                .entry(rel_dir.to_string())
-                                .or_default()
-                                .1
-                                .push(TorrentFileEntry {
+                            grouped.entry(rel_dir.to_string()).or_default().1.push(
+                                TorrentFileEntry {
                                     path: child_path,
                                     modified: None,
-                                });
+                                },
+                            );
                         }
                     }
                 }

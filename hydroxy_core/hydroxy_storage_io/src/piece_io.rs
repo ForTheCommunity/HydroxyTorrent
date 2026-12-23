@@ -1,7 +1,7 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
-use crate::{android_saf, errors::StorageIOError, file_region::FileRegion};
+use crate::{android_saf, errors::StorageIOError, file_region::FileRegion, parts_file::PartsFile};
 
 pub struct PieceIO {
     pub file_map: Vec<FileRegion>,
@@ -27,14 +27,32 @@ impl PieceIO {
         piece_length: u32,
         data: &[u8],
     ) -> Result<(), StorageIOError> {
+        Self::write_piece_to_disk_with_parts(file_map, piece_index, piece_length, data, None).await
+    }
+
+    pub async fn write_piece_to_disk_with_parts(
+        file_map: &[FileRegion],
+        piece_index: u32,
+        piece_length: u32,
+        data: &[u8],
+        parts_file: Option<&PartsFile>,
+    ) -> Result<(), StorageIOError> {
         let piece_start = piece_index as u64 * piece_length as u64;
         let piece_end = piece_start + data.len() as u64;
+        let mut had_skipped_overlap = false;
 
         for region in file_map {
             let region_end = region.offset_in_torrent + region.length;
 
             // skipping files that doesn't overlap with this piece
             if piece_start >= region_end || piece_end <= region.offset_in_torrent {
+                continue;
+            }
+
+            // Never create skipped files or their parent folders on disk; keep
+            // boundary bytes in `.parts` instead.
+            if region.skipped {
+                had_skipped_overlap = true;
                 continue;
             }
 
@@ -79,6 +97,12 @@ impl PieceIO {
             file.write_all(data_slice).await?;
         }
 
+        if had_skipped_overlap {
+            if let Some(parts) = parts_file {
+                parts.put_piece(piece_index, data.to_vec()).await?;
+            }
+        }
+
         Ok(())
     }
 
@@ -91,6 +115,27 @@ impl PieceIO {
         length: u32,
         piece_length: u32,
         total_torrent_size: u64,
+    ) -> Result<Option<Vec<u8>>, StorageIOError> {
+        Self::read_block_from_disk_with_parts(
+            file_map,
+            piece_index,
+            begin,
+            length,
+            piece_length,
+            total_torrent_size,
+            None,
+        )
+        .await
+    }
+
+    pub async fn read_block_from_disk_with_parts(
+        file_map: &[FileRegion],
+        piece_index: u32,
+        begin: u32,
+        length: u32,
+        piece_length: u32,
+        total_torrent_size: u64,
+        parts_file: Option<&PartsFile>,
     ) -> Result<Option<Vec<u8>>, StorageIOError> {
         if length == 0 {
             return Ok(None);
@@ -123,6 +168,21 @@ impl PieceIO {
             let overlap_len = (overlap_end - overlap_start) as usize;
             let data_offset = (overlap_start - block_start) as usize;
             let file_offset = overlap_start - region.offset_in_torrent;
+            let piece_offset = (overlap_start - piece_start) as usize;
+
+            if region.skipped {
+                if let Some(parts) = parts_file {
+                    if let Some(chunk) = parts
+                        .get_piece_slice(piece_index, piece_offset, overlap_len)
+                        .await
+                    {
+                        block_buffer[data_offset..data_offset + overlap_len]
+                            .copy_from_slice(&chunk);
+                        continue;
+                    }
+                }
+                return Ok(None);
+            }
 
             if android_saf::is_saf_path(&region.path) {
                 let saf_path = region.path.clone();
@@ -172,19 +232,37 @@ impl PieceIO {
         piece_length: u32,
         total_torrent_size: u64,
     ) -> Result<Option<Vec<u8>>, StorageIOError> {
+        Self::read_piece_from_disk_with_parts(
+            file_map,
+            piece_index,
+            piece_length,
+            total_torrent_size,
+            None,
+        )
+        .await
+    }
+
+    pub async fn read_piece_from_disk_with_parts(
+        file_map: &[FileRegion],
+        piece_index: u32,
+        piece_length: u32,
+        total_torrent_size: u64,
+        parts_file: Option<&PartsFile>,
+    ) -> Result<Option<Vec<u8>>, StorageIOError> {
         let piece_start = piece_index as u64 * piece_length as u64;
         if piece_start >= total_torrent_size {
             return Ok(None);
         }
 
         let piece_size = (piece_length as u64).min(total_torrent_size - piece_start) as usize;
-        Self::read_block_from_disk(
+        Self::read_block_from_disk_with_parts(
             file_map,
             piece_index,
             0,
             piece_size as u32,
             piece_length,
             total_torrent_size,
+            parts_file,
         )
         .await
     }
@@ -211,11 +289,13 @@ mod tests {
                 path: f1.to_string_lossy().to_string(),
                 offset_in_torrent: 0,
                 length: 10,
+                skipped: false,
             },
             FileRegion {
                 path: f2.to_string_lossy().to_string(),
                 offset_in_torrent: 10,
                 length: 10,
+                skipped: false,
             },
         ];
 
@@ -236,6 +316,59 @@ mod tests {
             .await
             .unwrap();
         assert!(oob.is_none());
+
+        let _ = tokio::fs::remove_dir_all(&temp_dir).await;
+    }
+
+    #[tokio::test]
+    async fn test_skipped_folder_not_created_and_boundary_reads_from_parts() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "hydroxy_piece_io_parts_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let wanted_dir = temp_dir.join("WantedFolder");
+        let skipped_dir = temp_dir.join("SkippedFolder");
+        let f1 = wanted_dir.join("wanted.bin");
+        let f2 = skipped_dir.join("skipped.bin");
+        let parts_path = temp_dir.join("test.parts");
+        let parts = PartsFile::load(parts_path.clone()).await;
+
+        let file_map = vec![
+            FileRegion {
+                path: f1.to_string_lossy().to_string(),
+                offset_in_torrent: 0,
+                length: 10,
+                skipped: false,
+            },
+            FileRegion {
+                path: f2.to_string_lossy().to_string(),
+                offset_in_torrent: 10,
+                length: 10,
+                skipped: true,
+            },
+        ];
+
+        let piece_data: Vec<u8> = (0..16u8).collect();
+        PieceIO::write_piece_to_disk_with_parts(&file_map, 0, 16, &piece_data, Some(&parts))
+            .await
+            .unwrap();
+
+        // Wanted file is created, skipped folder/file is NEVER created on disk!
+        assert!(f1.exists());
+        assert!(!skipped_dir.exists());
+        assert!(!f2.exists());
+        assert!(parts_path.exists());
+
+        // Reading full boundary piece reconstructs all 16 bytes for SHA-1 recheck & seeding
+        let reconstructed =
+            PieceIO::read_piece_from_disk_with_parts(&file_map, 0, 16, 20, Some(&parts))
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(reconstructed, piece_data);
 
         let _ = tokio::fs::remove_dir_all(&temp_dir).await;
     }

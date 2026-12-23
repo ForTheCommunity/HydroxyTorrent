@@ -393,14 +393,21 @@ impl StatsRegistry {
     pub fn snapshot_files(&self, info_hash: &str) -> Vec<TorrentFileStats> {
         if let Some(torrent) = self.torrents.get(info_hash) {
             let piece_len = torrent.piece_length as u64;
-            let is_all_complete =
-                torrent.total_pieces > 0 && torrent.completed_pieces >= torrent.total_pieces;
+            let has_skipped = torrent
+                .files
+                .iter()
+                .any(|f| f.priority.eq_ignore_ascii_case("skip"));
+            let is_all_complete = !has_skipped
+                && torrent.total_pieces > 0
+                && torrent.completed_pieces >= torrent.total_pieces;
             torrent
                 .files
                 .iter()
                 .map(|f| {
                     let mut file = f.clone();
-                    if is_all_complete || f.size == 0 {
+                    if file.priority.eq_ignore_ascii_case("skip") {
+                        file.progress = 0.0;
+                    } else if is_all_complete || f.size == 0 {
                         file.progress = 1.0;
                     } else if piece_len > 0 {
                         let first_piece = (f.offset / piece_len) as usize;
@@ -437,7 +444,14 @@ impl StatsRegistry {
     /// Called by HTTP API to fetch bitfield snapshot for a given torrent.
     pub fn snapshot_bitfield(&self, info_hash: &str) -> Vec<u8> {
         if let Some(torrent) = self.torrents.get(info_hash) {
-            if torrent.total_pieces > 0 && torrent.completed_pieces >= torrent.total_pieces {
+            let has_skipped = torrent
+                .files
+                .iter()
+                .any(|f| f.priority.eq_ignore_ascii_case("skip"));
+            if !has_skipped
+                && torrent.total_pieces > 0
+                && torrent.completed_pieces >= torrent.total_pieces
+            {
                 let num_bytes = (torrent.total_pieces + 7) / 8;
                 let mut full = vec![0xFF; num_bytes];
                 let rem = torrent.total_pieces % 8;
