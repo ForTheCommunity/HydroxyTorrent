@@ -33,34 +33,15 @@ class FileTreeNode {
     if (!isDirectory && file != null) {
       return file!.progress;
     }
-    if (isSkipped) {
-      int total = 0;
-      double downloaded = 0.0;
-      for (final child in children) {
-        final sz = child.totalSize;
-        total += sz;
-        downloaded += sz * child.progress;
-      }
-      if (total <= 0) return 0.0;
-      return (downloaded / total).clamp(0.0, 1.0);
-    }
-    int wantedSize = 0;
+    int total = 0;
     double downloaded = 0.0;
     for (final child in children) {
-      if (child.isSkipped) continue;
-      final childWanted = child.wantedSize;
-      wantedSize += childWanted;
-      downloaded += childWanted * child.progress;
+      final sz = child.totalSize;
+      total += sz;
+      downloaded += sz * child.progress;
     }
-    if (wantedSize <= 0) return 0.0;
-    return (downloaded / wantedSize).clamp(0.0, 1.0);
-  }
-
-  int get wantedSize {
-    if (!isDirectory && file != null) {
-      return file!.priority.toLowerCase() == 'skip' ? 0 : file!.size;
-    }
-    return children.fold<int>(0, (sum, child) => sum + child.wantedSize);
+    if (total <= 0) return 0.0;
+    return (downloaded / total).clamp(0.0, 1.0);
   }
 
   String get priority {
