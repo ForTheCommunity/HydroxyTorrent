@@ -937,12 +937,14 @@ mod tests {
                 offset_in_torrent: 0,
                 length: 10,
                 skipped: false,
+                is_padding: false,
             },
             FileRegion {
                 path: out_f2.to_string_lossy().to_string(),
                 offset_in_torrent: 10,
                 length: 14,
                 skipped: false,
+                is_padding: false,
             },
         ]));
 

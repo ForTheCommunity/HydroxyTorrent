@@ -19,6 +19,8 @@ pub struct FileRegion {
     // when true (`priority == 0` / Skip), boundary piece bytes are stored in `.parts`
     // instead of creating this file or its parent folders on disk.
     pub skipped: bool,
+    // BEP 0047 padding file: virtual all-zero bytes never written to disk or `.parts`.
+    pub is_padding: bool,
 }
 
 impl FileRegion {
@@ -71,7 +73,7 @@ impl FileRegion {
     /// files to their final paths.
     pub fn sync_incomplete_paths(map: &mut [FileRegion], bitfield: &[u8], piece_length: u64) {
         for region in map.iter_mut() {
-            if android_saf::is_saf_path(&region.path) || region.length == 0 {
+            if region.is_padding || android_saf::is_saf_path(&region.path) || region.length == 0 {
                 continue;
             }
             let final_p = region.final_path().to_string();
@@ -102,6 +104,7 @@ impl FileRegion {
                 offset_in_torrent: 0,
                 length,
                 skipped: false,
+                is_padding: false,
             }];
         }
 
@@ -118,12 +121,14 @@ impl FileRegion {
                     torrent_info.info.name,
                     file.path.join("/")
                 );
+                let is_padding = file.is_padding();
 
                 let file_region = FileRegion {
                     path,
                     offset_in_torrent: offset,
                     length: file.length as u64,
-                    skipped: false,
+                    skipped: is_padding,
+                    is_padding,
                 };
                 offset += file.length as u64;
                 file_region
@@ -164,18 +169,21 @@ mod tests {
                 offset_in_torrent: 0,
                 length: 100,
                 skipped: false,
+                is_padding: false,
             },
             FileRegion {
                 path: f1.to_string_lossy().to_string(),
                 offset_in_torrent: 100,
                 length: 100,
                 skipped: false,
+                is_padding: false,
             },
             FileRegion {
                 path: f2.to_string_lossy().to_string(),
                 offset_in_torrent: 200,
                 length: 100,
                 skipped: false,
+                is_padding: false,
             },
         ];
 

@@ -234,8 +234,15 @@ class _AddTorrentDialogState extends State<AddTorrentDialog> {
   void _applyTorrentBytesPreview(Uint8List bytes, {bool notify = true}) {
     final preview = parseTorrentPreview(bytes);
     final priorities = preview != null
-        ? List<int>.filled(preview.files.length, 1)
+        ? List<int>.filled(preview.totalFileCount, 0)
         : <int>[];
+    if (preview != null) {
+      for (final f in preview.files) {
+        if (f.id >= 0 && f.id < priorities.length) {
+          priorities[f.id] = 1;
+        }
+      }
+    }
     final expanded = <String>{};
     final roots = preview != null
         ? _buildTree(preview, expanded)
@@ -455,10 +462,13 @@ class _AddTorrentDialogState extends State<AddTorrentDialog> {
   }
 
   void _setAllFilesPriority(int level) {
-    if (_filePriorities.isEmpty) return;
+    final preview = _parsedPreview;
+    if (_filePriorities.isEmpty || preview == null) return;
     setState(() {
-      for (int i = 0; i < _filePriorities.length; i++) {
-        _filePriorities[i] = level;
+      for (final f in preview.files) {
+        if (f.id >= 0 && f.id < _filePriorities.length) {
+          _filePriorities[f.id] = level;
+        }
       }
       _errorMessage = null;
     });

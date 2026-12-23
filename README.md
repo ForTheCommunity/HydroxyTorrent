@@ -86,6 +86,7 @@ Fast, keyboard-driven terminal interface for controlling a Hydroxy Daemon locall
 | **[BEP 0023](https://www.bittorrent.org/beps/bep_0023.html)** | Compact Peer List Format |
 | **[BEP 0027](https://www.bittorrent.org/beps/bep_0027.html)** | Private Torrents |
 | **[BEP 0032](https://www.bittorrent.org/beps/bep_0032.html)** | IPv6 Extension for DHT |
+| **[BEP 0047](https://www.bittorrent.org/beps/bep_0047.html)** | Padding Files & Extended File Attributes |
 | **[BEP 0048](https://www.bittorrent.org/beps/bep_0048.html)** | Tracker Protocol Extension: Scrape |
 | **WebSocket Trackers** | WebTorrent Tracker Extension |
 

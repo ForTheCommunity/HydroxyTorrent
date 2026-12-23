@@ -793,12 +793,17 @@ impl TorrentTask {
                 .resize(initial_file_map.len(), hydroxy_state::FILE_PRIORITY_NORMAL);
         }
         for (i, region) in initial_file_map.iter_mut().enumerate() {
-            region.skipped = hot_state
-                .file_priority
-                .get(i)
-                .copied()
-                .unwrap_or(hydroxy_state::FILE_PRIORITY_NORMAL)
-                == hydroxy_state::FILE_PRIORITY_SKIP;
+            if region.is_padding {
+                hot_state.file_priority[i] = hydroxy_state::FILE_PRIORITY_SKIP;
+                region.skipped = true;
+            } else {
+                region.skipped = hot_state
+                    .file_priority
+                    .get(i)
+                    .copied()
+                    .unwrap_or(hydroxy_state::FILE_PRIORITY_NORMAL)
+                    == hydroxy_state::FILE_PRIORITY_SKIP;
+            }
         }
         FileRegion::sync_incomplete_paths(
             &mut initial_file_map,
@@ -879,6 +884,7 @@ impl TorrentTask {
             let root_dir_prefix = format!("{}/", active_root_dir.trim_end_matches('/'));
             map.iter()
                 .enumerate()
+                .filter(|(_, region)| !region.is_padding)
                 .map(|(i, region)| {
                     let clean_path = region.final_path();
                     let name = std::path::Path::new(clean_path)
@@ -1669,8 +1675,14 @@ impl TorrentTask {
                                         hydroxy_state::FILE_PRIORITY_NORMAL,
                                     );
                                 }
+                                let padding_flags: Vec<bool> = {
+                                    let map = file_map.read().await;
+                                    map.iter().map(|r| r.is_padding).collect()
+                                };
                                 for (file_idx, raw_prio) in updates {
-                                    if file_idx < state.file_priority.len() {
+                                    if file_idx < state.file_priority.len()
+                                        && !padding_flags.get(file_idx).copied().unwrap_or(false)
+                                    {
                                         state.file_priority[file_idx] =
                                             hydroxy_state::limit_file_priority(raw_prio);
                                     }
@@ -1686,11 +1698,15 @@ impl TorrentTask {
                                 let bitfield = piece_allocator.lock().await.to_bitfield(total_pieces);
                                 let mut map = file_map.write().await;
                                 for (i, region) in map.iter_mut().enumerate() {
-                                    region.skipped = updated_file_priorities
-                                        .get(i)
-                                        .copied()
-                                        .unwrap_or(hydroxy_state::FILE_PRIORITY_NORMAL)
-                                        == hydroxy_state::FILE_PRIORITY_SKIP;
+                                    if region.is_padding {
+                                        region.skipped = true;
+                                    } else {
+                                        region.skipped = updated_file_priorities
+                                            .get(i)
+                                            .copied()
+                                            .unwrap_or(hydroxy_state::FILE_PRIORITY_NORMAL)
+                                            == hydroxy_state::FILE_PRIORITY_SKIP;
+                                    }
                                 }
                                 FileRegion::sync_incomplete_paths(
                                     &mut *map,

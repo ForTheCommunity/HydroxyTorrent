@@ -35,7 +35,7 @@ pub async fn verify_torrent_data_on_disk(
     let mut region_exists = Vec::with_capacity(file_map.len());
     let mut any_file_exists = false;
     for r in file_map {
-        let exists = if r.skipped {
+        let exists = if r.is_padding || r.skipped {
             false
         } else if android_saf::is_saf_path(&r.path) {
             let p = r.path.clone();
@@ -84,7 +84,7 @@ pub async fn verify_torrent_data_on_disk(
             if p_start >= r_end || p_end <= r.offset_in_torrent {
                 continue;
             }
-            if !r.skipped {
+            if !r.is_padding && !r.skipped {
                 if region_exists[i] {
                     overlaps_existing_wanted = true;
                 } else {

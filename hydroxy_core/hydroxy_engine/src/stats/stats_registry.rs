@@ -381,8 +381,8 @@ impl StatsRegistry {
     /// Updates per-file priority labels (`Skip`, `Normal`, `High`, `Maximum`) in the stats snapshot.
     pub fn set_file_priorities(&self, info_hash: &str, file_priorities: &[u8]) {
         if let Some(mut torrent) = self.torrents.get_mut(info_hash) {
-            for (i, file) in torrent.files.iter_mut().enumerate() {
-                if let Some(&prio) = file_priorities.get(i) {
+            for file in torrent.files.iter_mut() {
+                if let Some(&prio) = file_priorities.get(file.id) {
                     file.priority = hydroxy_state::file_priority_label(prio).to_string();
                 }
             }

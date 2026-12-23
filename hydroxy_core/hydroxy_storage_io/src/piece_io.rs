@@ -49,6 +49,11 @@ impl PieceIO {
                 continue;
             }
 
+            // BEP 0047 padding files are virtual zero bytes: never write to disk or `.parts`.
+            if region.is_padding {
+                continue;
+            }
+
             // Never create skipped files or their parent folders on disk; keep
             // boundary bytes in `.parts` instead.
             if region.skipped {
@@ -170,6 +175,11 @@ impl PieceIO {
             let file_offset = overlap_start - region.offset_in_torrent;
             let piece_offset = (overlap_start - piece_start) as usize;
 
+            // BEP 0047 padding files are virtual all-zero bytes (`block_buffer` is already zeroed).
+            if region.is_padding {
+                continue;
+            }
+
             if region.skipped {
                 if let Some(parts) = parts_file {
                     if let Some(chunk) = parts
@@ -290,12 +300,14 @@ mod tests {
                 offset_in_torrent: 0,
                 length: 10,
                 skipped: false,
+                is_padding: false,
             },
             FileRegion {
                 path: f2.to_string_lossy().to_string(),
                 offset_in_torrent: 10,
                 length: 10,
                 skipped: false,
+                is_padding: false,
             },
         ];
 
@@ -342,12 +354,14 @@ mod tests {
                 offset_in_torrent: 0,
                 length: 10,
                 skipped: false,
+                is_padding: false,
             },
             FileRegion {
                 path: f2.to_string_lossy().to_string(),
                 offset_in_torrent: 10,
                 length: 10,
                 skipped: true,
+                is_padding: false,
             },
         ];
 
@@ -365,6 +379,62 @@ mod tests {
         // Reading full boundary piece reconstructs all 16 bytes for SHA-1 recheck & seeding
         let reconstructed =
             PieceIO::read_piece_from_disk_with_parts(&file_map, 0, 16, 20, Some(&parts))
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(reconstructed, piece_data);
+
+        let _ = tokio::fs::remove_dir_all(&temp_dir).await;
+    }
+
+    #[tokio::test]
+    async fn test_padding_file_virtual_zeroes_never_written_to_disk() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "hydroxy_piece_io_pad_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let real_file = temp_dir.join("video.mkv");
+        let pad_dir = temp_dir.join(".pad");
+        let pad_file = pad_dir.join("6");
+        let parts_path = temp_dir.join(".test.parts");
+        let parts = PartsFile::load(parts_path.clone()).await;
+
+        let file_map = vec![
+            FileRegion {
+                path: real_file.to_string_lossy().to_string(),
+                offset_in_torrent: 0,
+                length: 10,
+                skipped: false,
+                is_padding: false,
+            },
+            FileRegion {
+                path: pad_file.to_string_lossy().to_string(),
+                offset_in_torrent: 10,
+                length: 6,
+                skipped: true,
+                is_padding: true,
+            },
+        ];
+
+        let mut piece_data = vec![0u8; 16];
+        for i in 0..10 {
+            piece_data[i] = (i + 1) as u8;
+        }
+        PieceIO::write_piece_to_disk_with_parts(&file_map, 0, 16, &piece_data, Some(&parts))
+            .await
+            .unwrap();
+
+        assert!(real_file.exists());
+        assert!(!pad_dir.exists());
+        assert!(!pad_file.exists());
+        // Padding files should not even trigger `.parts` creation!
+        assert!(!parts_path.exists());
+
+        let reconstructed =
+            PieceIO::read_piece_from_disk_with_parts(&file_map, 0, 16, 16, Some(&parts))
                 .await
                 .unwrap()
                 .unwrap();

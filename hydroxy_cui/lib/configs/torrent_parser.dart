@@ -21,8 +21,13 @@ class ParsedTorrentFileEntry {
 class ParsedTorrentPreview {
   final String name;
   final List<ParsedTorrentFileEntry> files;
+  final int totalFileCount;
 
-  const ParsedTorrentPreview({required this.name, required this.files});
+  const ParsedTorrentPreview({
+    required this.name,
+    required this.files,
+    required this.totalFileCount,
+  });
 
   int get totalSize => files.fold<int>(0, (sum, f) => sum + f.size);
 }
@@ -61,6 +66,15 @@ ParsedTorrentPreview? parseTorrentPreview(Uint8List bytes) {
             }
           }
         }
+        // Skip BEP 0047 padding files (`attr` contains 'p' or `.pad/` / `_____padding_file_`)
+        final rawAttr = _bytesToString(item['attr']);
+        final isPadding =
+            (rawAttr != null && rawAttr.contains('p')) ||
+            (segments.isNotEmpty && segments.first == '.pad') ||
+            (segments.isNotEmpty &&
+                segments.last.startsWith('_____padding_file_'));
+        if (isPadding) continue;
+
         final fileName = segments.isNotEmpty ? segments.last : 'file_$i';
         final fullPath = segments.isNotEmpty
             ? '$torrentName/${segments.join('/')}'
@@ -75,7 +89,11 @@ ParsedTorrentPreview? parseTorrentPreview(Uint8List bytes) {
         );
       }
       if (entries.isEmpty) return null;
-      return ParsedTorrentPreview(name: torrentName, files: entries);
+      return ParsedTorrentPreview(
+        name: torrentName,
+        files: entries,
+        totalFileCount: rawFiles.length,
+      );
     }
 
     // Single-file torrent
@@ -91,6 +109,7 @@ ParsedTorrentPreview? parseTorrentPreview(Uint8List bytes) {
           size: size,
         ),
       ],
+      totalFileCount: 1,
     );
   } catch (_) {
     return null;

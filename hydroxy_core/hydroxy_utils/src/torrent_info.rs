@@ -53,6 +53,31 @@ pub struct File {
     pub length: usize,
     pub path: Vec<String>,
     pub encoded_path: Vec<String>,
+    // BEP 0047: Extended file attributes for padding files
+    pub attr: Option<String>,
+}
+
+impl File {
+    /// Returns `true` for BEP 0047 padding files (`attr` contains `'p'`) or
+    /// legacy `.pad/` / `_____padding_file_` placeholder entries.
+    pub fn is_padding(&self) -> bool {
+        if let Some(ref attr) = self.attr {
+            if attr.contains('p') {
+                return true;
+            }
+        }
+        if let Some(first) = self.path.first() {
+            if first == ".pad" {
+                return true;
+            }
+        }
+        if let Some(last) = self.path.last() {
+            if last.starts_with("_____padding_file_") {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -233,10 +258,19 @@ impl TorrentInfo {
                         encoded_path = path.clone();
                     }
 
+                    // BEP 0047: optional file attributes ("p" = padding file)
+                    let attr = match file_dict.get(&b"attr"[..]) {
+                        Some(BencodedValue::String(attr_bytes)) => {
+                            Some(String::from_utf8_lossy(attr_bytes).to_string())
+                        }
+                        _ => None,
+                    };
+
                     files.push(File {
                         length,
                         path,
                         encoded_path,
+                        attr,
                     });
                 };
             }
