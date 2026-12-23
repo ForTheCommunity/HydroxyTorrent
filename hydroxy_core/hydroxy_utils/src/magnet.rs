@@ -8,6 +8,7 @@
 //! - `tr=` (tracker announce URLs, deduplicated in order)
 //! - `ws=` (BEP 0019 HTTP/HTTPS WebSeed URLs, deduplicated in order)
 //! - `x.pe=` / `pe=` (direct peer `ip:port` / `[ipv6]:port` hints)
+//! - `so=` (BEP 0053 Select Only file indices / inclusive ranges, e.g. `so=0,2,4-6`)
 
 use std::net::SocketAddr;
 use thiserror::Error;
@@ -31,6 +32,8 @@ pub struct MagnetUri {
     pub trackers: Vec<String>,
     pub webseeds: Vec<String>,
     pub peer_addrs: Vec<SocketAddr>,
+    /// BEP 0053: Sorted, deduplicated file indices from `so=` parameter(s), if present.
+    pub select_only: Option<Vec<usize>>,
     pub raw_uri: String,
 }
 
@@ -55,6 +58,29 @@ impl MagnetUri {
         }
     }
 
+    /// Converts BEP 0053 `select_only` indices into a `file_priority` vector of length `file_count`
+    /// (`1` = Normal for selected indices, `0` = Skip for all others).
+    /// Returns `None` if `so=` was not specified or matches no valid indices in `0..file_count`.
+    pub fn to_file_priorities(&self, file_count: usize) -> Option<Vec<u8>> {
+        let selected = self.select_only.as_ref()?;
+        if file_count == 0 {
+            return None;
+        }
+        let mut priorities = vec![0u8; file_count];
+        let mut any_selected = false;
+        for &idx in selected {
+            if idx < file_count {
+                priorities[idx] = 1;
+                any_selected = true;
+            }
+        }
+        if any_selected {
+            Some(priorities)
+        } else {
+            None
+        }
+    }
+
     pub fn parse(input: &str) -> Result<Self, MagnetParseError> {
         let trimmed = input.trim();
         let query = if let Some(rest) = trimmed.strip_prefix("magnet:?") {
@@ -70,6 +96,8 @@ impl MagnetUri {
         let mut trackers: Vec<String> = Vec::new();
         let mut webseeds: Vec<String> = Vec::new();
         let mut peer_addrs: Vec<SocketAddr> = Vec::new();
+        let mut select_only_set: Vec<usize> = Vec::new();
+        let mut has_select_only = false;
 
         for part in query.split('&') {
             if part.is_empty() {
@@ -127,10 +155,24 @@ impl MagnetUri {
                         peer_addrs.push(addr);
                     }
                 }
+            } else if base_key.eq_ignore_ascii_case("so") {
+                let decoded = percent_decode_query(raw_val);
+                let parsed_indices = parse_bep53_select_only(&decoded);
+                if !parsed_indices.is_empty() {
+                    has_select_only = true;
+                    select_only_set.extend(parsed_indices);
+                }
             }
         }
 
         let info_hash = info_hash.ok_or(MagnetParseError::MissingBtih)?;
+        let select_only = if has_select_only {
+            select_only_set.sort_unstable();
+            select_only_set.dedup();
+            Some(select_only_set)
+        } else {
+            None
+        };
 
         Ok(Self {
             info_hash,
@@ -138,6 +180,7 @@ impl MagnetUri {
             trackers,
             webseeds,
             peer_addrs,
+            select_only,
             raw_uri: trimmed.to_string(),
         })
     }
@@ -265,6 +308,40 @@ pub fn percent_decode_query(input: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Parses a BEP 0053 `so=` value (e.g. `"0,2,4,6-8"`) into file indices.
+/// Caps individual range expansion to avoid memory DoS on malicious URIs.
+const MAX_BEP53_INDICES: usize = 65_536;
+
+fn parse_bep53_select_only(raw: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    for token in raw.split(',') {
+        let tok = token.trim();
+        if tok.is_empty() {
+            continue;
+        }
+        if let Some((start_s, end_s)) = tok.split_once('-') {
+            if let (Ok(start), Ok(end)) = (start_s.trim().parse::<usize>(), end_s.trim().parse::<usize>()) {
+                if start <= end {
+                    let count = end.saturating_sub(start).saturating_add(1);
+                    let remaining = MAX_BEP53_INDICES.saturating_sub(out.len());
+                    let take = count.min(remaining);
+                    for i in 0..take {
+                        out.push(start + i);
+                    }
+                }
+            }
+        } else if let Ok(idx) = tok.parse::<usize>() {
+            if out.len() < MAX_BEP53_INDICES {
+                out.push(idx);
+            }
+        }
+        if out.len() >= MAX_BEP53_INDICES {
+            break;
+        }
+    }
+    out
+}
+
 /// Sanitizes a torrent title into a safe single-component filename base (without extension).
 pub fn sanitize_filename_stem(raw: &str, fallback_hex: &str) -> String {
     let cleaned: String = raw
@@ -326,5 +403,22 @@ mod tests {
         let encoded = spec.to_file_content();
         let decoded = MagnetFileSpec::parse(&encoded).unwrap();
         assert_eq!(decoded, spec);
+    }
+
+    #[test]
+    fn test_bep0053_select_only_parsing_and_priorities() {
+        let uri = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&so=0,2,6-8,2&so.1=4%2C9-7%2Cbad";
+        let m = MagnetUri::parse(uri).unwrap();
+        assert_eq!(m.select_only, Some(vec![0, 2, 4, 6, 7, 8]));
+
+        let prios = m.to_file_priorities(10).unwrap();
+        assert_eq!(prios, vec![1, 0, 1, 0, 1, 0, 1, 1, 1, 0]);
+
+        // Out-of-bounds indices are ignored; if none are in bounds, returns None
+        let oob = MagnetUri::parse(
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&so=50-52",
+        )
+        .unwrap();
+        assert_eq!(oob.to_file_priorities(5), None);
     }
 }

@@ -702,8 +702,14 @@ impl TorrentTask {
             }
         }
 
-        // Pre-seed `.hot_state` if user set sequential or paused during metadata phase
-        if spec.sequential || is_paused {
+        // Pre-seed `.hot_state` if user set sequential/paused or magnet has BEP 0053 `so=` selection
+        let file_count = if torrent_info.info.files.is_empty() {
+            1
+        } else {
+            torrent_info.info.files.len()
+        };
+        let bep53_priorities = spec.magnet.to_file_priorities(file_count);
+        if spec.sequential || is_paused || bep53_priorities.is_some() {
             let total_pieces = torrent_info.info.pieces.len() / 20;
             let bitfield_len = (total_pieces + 7) / 8;
             let mut state = TorrentState::load_state(&info_hash_sha1, &torrent_info)
@@ -722,6 +728,9 @@ impl TorrentTask {
                 });
             state.sequential = if spec.sequential { 1 } else { 0 };
             state.paused = if is_paused { 1 } else { 0 };
+            if let Some(prios) = bep53_priorities {
+                state.file_priority = prios;
+            }
             let _ = TorrentState::save_state(state).await;
         }
 

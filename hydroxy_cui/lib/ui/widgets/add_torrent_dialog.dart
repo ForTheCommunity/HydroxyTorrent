@@ -231,15 +231,62 @@ class _AddTorrentDialogState extends State<AddTorrentDialog> {
     _fileSearchController.clear();
   }
 
-  void _applyTorrentBytesPreview(Uint8List bytes, {bool notify = true}) {
+  /// Parses BEP 0053 `so=` file index/range selections from a magnet URI (e.g. `so=0,2,4-6`).
+  Set<int>? _parseBep53SelectOnly(String magnetUri) {
+    final qIdx = magnetUri.indexOf('?');
+    if (qIdx == -1 || qIdx + 1 >= magnetUri.length) return null;
+    final query = magnetUri.substring(qIdx + 1);
+    final selected = <int>{};
+    for (final part in query.split('&')) {
+      final eq = part.indexOf('=');
+      if (eq <= 0) continue;
+      final rawKey = part.substring(0, eq).trim().toLowerCase();
+      final baseKey = rawKey.contains('.')
+          ? rawKey.substring(0, rawKey.indexOf('.'))
+          : rawKey;
+      if (baseKey != 'so') continue;
+      final rawVal = Uri.decodeQueryComponent(part.substring(eq + 1).trim());
+      for (final token in rawVal.split(',')) {
+        final tok = token.trim();
+        if (tok.isEmpty) continue;
+        final dash = tok.indexOf('-');
+        if (dash != -1) {
+          final start = int.tryParse(tok.substring(0, dash).trim());
+          final end = int.tryParse(tok.substring(dash + 1).trim());
+          if (start != null && end != null && start >= 0 && start <= end) {
+            final limit = math.min(end, start + 65535);
+            for (int i = start; i <= limit; i++) {
+              selected.add(i);
+            }
+          }
+        } else {
+          final idx = int.tryParse(tok);
+          if (idx != null && idx >= 0) {
+            selected.add(idx);
+          }
+        }
+      }
+    }
+    return selected.isEmpty ? null : selected;
+  }
+
+  void _applyTorrentBytesPreview(
+    Uint8List bytes, {
+    bool notify = true,
+    Set<int>? selectOnlyIndices,
+  }) {
     final preview = parseTorrentPreview(bytes);
     final priorities = preview != null
         ? List<int>.filled(preview.totalFileCount, 0)
         : <int>[];
     if (preview != null) {
+      final hasMatchingSo =
+          selectOnlyIndices != null &&
+          preview.files.any((f) => selectOnlyIndices.contains(f.id));
       for (final f in preview.files) {
         if (f.id >= 0 && f.id < priorities.length) {
-          priorities[f.id] = 1;
+          priorities[f.id] =
+              (!hasMatchingSo || selectOnlyIndices.contains(f.id)) ? 1 : 0;
         }
       }
     }
@@ -319,7 +366,11 @@ class _AddTorrentDialogState extends State<AddTorrentDialog> {
       _isFetchingMagnetMeta = false;
       _fetchedMagnetTorrentBytes = result.bytes;
       _fetchedMagnetForUri = uri;
-      _applyTorrentBytesPreview(result.bytes!, notify: false);
+      _applyTorrentBytesPreview(
+        result.bytes!,
+        notify: false,
+        selectOnlyIndices: _parseBep53SelectOnly(uri),
+      );
     });
   }
 
