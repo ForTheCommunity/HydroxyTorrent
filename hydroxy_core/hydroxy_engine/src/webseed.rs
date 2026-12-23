@@ -55,6 +55,7 @@ fn shared_webseed_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
+            .tls_backend_preconfigured(crate::geo_ip::build_webpki_tls_config())
             .dns_resolver(Arc::new(WebSeedDnsResolver))
             .user_agent("HydroxyTorrent/0.1")
             .connect_timeout(Duration::from_secs(10))

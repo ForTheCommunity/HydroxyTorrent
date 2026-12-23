@@ -405,14 +405,17 @@ impl StatsRegistry {
                 .iter()
                 .map(|f| {
                     let mut file = f.clone();
-                    if file.priority.eq_ignore_ascii_case("skip") {
-                        file.progress = 0.0;
-                    } else if is_all_complete || f.size == 0 {
+                    let is_skipped = file.priority.eq_ignore_ascii_case("skip");
+                    if !is_skipped && (is_all_complete || f.size == 0) {
                         file.progress = 1.0;
+                    } else if f.size == 0 {
+                        file.progress = 0.0;
                     } else if piece_len > 0 {
                         let first_piece = (f.offset / piece_len) as usize;
                         let last_piece = ((f.offset + f.size - 1) / piece_len) as usize;
+                        let file_end = f.offset + f.size;
                         let mut completed_bytes = 0u64;
+                        let mut has_completed_interior = false;
                         for p in first_piece..=last_piece {
                             let byte_idx = p / 8;
                             let bit_idx = 7 - (p % 8);
@@ -424,14 +427,23 @@ impl StatsRegistry {
                             if is_piece_done {
                                 let p_start = p as u64 * piece_len;
                                 let p_end = (p_start + piece_len).min(torrent.total_bytes);
+                                if p_start >= f.offset && p_end <= file_end {
+                                    has_completed_interior = true;
+                                }
                                 let overlap_start = f.offset.max(p_start);
-                                let overlap_end = (f.offset + f.size).min(p_end);
+                                let overlap_end = file_end.min(p_end);
                                 if overlap_end > overlap_start {
                                     completed_bytes += overlap_end - overlap_start;
                                 }
                             }
                         }
-                        file.progress = (completed_bytes as f64 / f.size as f64).clamp(0.0, 1.0);
+                        if is_skipped && !has_completed_interior {
+                            // Untouched skipped file (only boundary overlap in `.parts`)
+                            file.progress = 0.0;
+                        } else {
+                            file.progress =
+                                (completed_bytes as f64 / f.size as f64).clamp(0.0, 1.0);
+                        }
                     }
                     file
                 })

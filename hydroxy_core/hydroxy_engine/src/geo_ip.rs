@@ -183,9 +183,21 @@ async fn ensure_geoip_loaded() {
     }
 }
 
+/// Builds a `rustls::ClientConfig` backed by Mozilla's `webpki-roots` so HTTPS
+/// works on Android (where `rustls-platform-verifier` requires JNI setup) as well
+/// as all desktop targets.
+pub(crate) fn build_webpki_tls_config() -> rustls::ClientConfig {
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    rustls::ClientConfig::builder()
+        .with_root_certificates(root_store)
+        .with_no_client_auth()
+}
+
 // Download geo-ip db at runtime...
 async fn download_geo_ip_db() -> Option<Vec<u8>> {
     let client = match reqwest::Client::builder()
+        .tls_backend_preconfigured(build_webpki_tls_config())
         .user_agent(format!("hydroxy_engine/{}", ENGINE_VERSION))
         .timeout(Duration::from_secs(60))
         .build()

@@ -1359,7 +1359,18 @@ impl TorrentTask {
                             low_speed_since = None;
                             self.queue_manager.release_download_slot(&info_hash).await;
                         }
-                        self.stats_registry.set_initial_progress(&info_hash_sha1, total_pieces, total_torrent_size);
+                        let (actual_completed, actual_bytes) = {
+                            let alloc = piece_allocator.lock().await;
+                            (
+                                alloc.completed_pieces_count(),
+                                alloc.downloaded_bytes(piece_length, total_torrent_size),
+                            )
+                        };
+                        self.stats_registry.set_initial_progress(
+                            &info_hash_sha1,
+                            actual_completed,
+                            actual_bytes,
+                        );
                         self.stats_registry.promote_choked_peers_for_seeding(&info_hash_sha1);
                         let current_status = self.stats_registry.snapshot_torrent(&info_hash_sha1).and_then(|s| s.custom_status);
                         if current_status.as_deref() != Some("seeding") {
@@ -1669,6 +1680,9 @@ impl TorrentTask {
                                     slot_rx = rx;
                                     if active {
                                         has_download_slot = true;
+                                        is_stalled = false;
+                                        zero_speed_since = None;
+                                        low_speed_since = None;
                                         is_active_for_announce
                                             .store(true, std::sync::atomic::Ordering::Relaxed);
                                         self.stats_registry.set_status(&info_hash_sha1, None);
@@ -1680,6 +1694,11 @@ impl TorrentTask {
                                             Some("queued".to_string()),
                                         );
                                     }
+                                } else {
+                                    is_stalled = false;
+                                    zero_speed_since = None;
+                                    low_speed_since = None;
+                                    self.stats_registry.set_status(&info_hash_sha1, None);
                                 }
                             }
                             info!(
@@ -2485,7 +2504,18 @@ impl TorrentTask {
                             low_speed_since = None;
                             self.queue_manager.release_download_slot(&info_hash).await;
                         }
-                        self.stats_registry.set_initial_progress(&info_hash_sha1, total_pieces, total_torrent_size);
+                        let (actual_completed, actual_bytes) = {
+                            let alloc = piece_allocator.lock().await;
+                            (
+                                alloc.completed_pieces_count(),
+                                alloc.downloaded_bytes(piece_length, total_torrent_size),
+                            )
+                        };
+                        self.stats_registry.set_initial_progress(
+                            &info_hash_sha1,
+                            actual_completed,
+                            actual_bytes,
+                        );
                         self.stats_registry.promote_choked_peers_for_seeding(&info_hash_sha1);
                         let current_status = self.stats_registry.snapshot_torrent(&info_hash_sha1).and_then(|s| s.custom_status);
                         if current_status.as_deref() != Some("seeding") {

@@ -31,10 +31,19 @@ class FileTreeNode {
 
   double get progress {
     if (!isDirectory && file != null) {
-      if (file!.priority.toLowerCase() == 'skip') return 0.0;
       return file!.progress;
     }
-    if (isSkipped) return 0.0;
+    if (isSkipped) {
+      int total = 0;
+      double downloaded = 0.0;
+      for (final child in children) {
+        final sz = child.totalSize;
+        total += sz;
+        downloaded += sz * child.progress;
+      }
+      if (total <= 0) return 0.0;
+      return (downloaded / total).clamp(0.0, 1.0);
+    }
     int wantedSize = 0;
     double downloaded = 0.0;
     for (final child in children) {
@@ -960,7 +969,21 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
                             ),
 
                             // Progress
-                            DataCell(_buildProgressBar(context, node.progress)),
+                            DataCell(
+                              node.isSkipped && node.progress <= 0.0001
+                                  ? Text(
+                                      '—',
+                                      style: TextStyle(
+                                        color: colors.tableSecondaryTextColor,
+                                        fontSize: 11,
+                                      ),
+                                    )
+                                  : _buildProgressBar(
+                                      context,
+                                      node.progress,
+                                      muted: node.isSkipped,
+                                    ),
+                            ),
 
                             // Priority
                             DataCell(_buildPrioritySelector(context, node)),
@@ -1209,36 +1232,44 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
                                 ),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(3),
-                                  child: LinearProgressIndicator(
-                                    value: node.progress.clamp(0.0, 1.0),
-                                    minHeight: 5,
-                                    backgroundColor:
-                                        colors.tableProgressBarTrackColor,
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      progressColor,
+                          if (!node.isSkipped || node.progress > 0.0001) ...[
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(3),
+                                    child: LinearProgressIndicator(
+                                      value: node.progress.clamp(0.0, 1.0),
+                                      minHeight: 5,
+                                      backgroundColor:
+                                          colors.tableProgressBarTrackColor,
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        node.isSkipped
+                                            ? colors.tableSecondaryTextColor
+                                                .withValues(alpha: 0.55)
+                                            : progressColor,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                '${percent.toStringAsFixed(1)}%',
-                                style: TextStyle(
-                                  color: isDone
-                                      ? colors.tableProgressBarProgressColor
-                                      : colors.tableSecondaryTextColor,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${percent.toStringAsFixed(1)}%',
+                                  style: TextStyle(
+                                    color: node.isSkipped
+                                        ? colors.tableSecondaryTextColor
+                                        : (isDone
+                                              ? colors
+                                                    .tableProgressBarProgressColor
+                                              : colors.tableSecondaryTextColor),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
+                              ],
+                            ),
+                          ],
                           const SizedBox(height: 6),
                           Row(
                             children: [
@@ -1275,7 +1306,11 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
     );
   }
 
-  Widget _buildProgressBar(BuildContext context, double progress) {
+  Widget _buildProgressBar(
+    BuildContext context,
+    double progress, {
+    bool muted = false,
+  }) {
     final colors = context.appColors;
     final percent = (progress * 100).clamp(0.0, 100.0);
     final isDone = percent >= 99.99;
@@ -1292,9 +1327,11 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
               value: progress.clamp(0.0, 1.0),
               backgroundColor: colors.tableProgressBarTrackColor,
               valueColor: AlwaysStoppedAnimation<Color>(
-                isDone
-                    ? colors.tableProgressBarProgressColor
-                    : colors.accentBlueColor,
+                muted
+                    ? colors.tableSecondaryTextColor.withValues(alpha: 0.55)
+                    : (isDone
+                          ? colors.tableProgressBarProgressColor
+                          : colors.accentBlueColor),
               ),
             ),
           ),
@@ -1303,9 +1340,11 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
         Text(
           '${percent.toStringAsFixed(1)}%',
           style: TextStyle(
-            color: isDone
-                ? colors.tableProgressBarProgressColor
-                : colors.tableSecondaryTextColor,
+            color: muted
+                ? colors.tableSecondaryTextColor
+                : (isDone
+                      ? colors.tableProgressBarProgressColor
+                      : colors.tableSecondaryTextColor),
             fontSize: 11,
             fontWeight: FontWeight.w500,
           ),

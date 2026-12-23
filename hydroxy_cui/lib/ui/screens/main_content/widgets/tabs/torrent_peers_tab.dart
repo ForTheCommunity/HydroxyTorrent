@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:country_flags/country_flags.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hydroxy_cui/configs/converter.dart';
@@ -293,12 +294,16 @@ class _TorrentPeersTabState extends State<TorrentPeersTab> {
                     cells: [
                       DataCell(Text(peer.endpoint, style: cellStyle)),
                       DataCell(
-                        peer.countryFlag != null
+                        peer.countryCode != null
                             ? Tooltip(
                                 message: peer.countryName ?? peer.countryCode!,
-                                child: Text(
-                                  peer.countryFlag!,
-                                  style: const TextStyle(fontSize: 16),
+                                child: CountryFlag.fromCountryCode(
+                                  peer.countryCode!,
+                                  theme: const ImageTheme(
+                                    width: 22,
+                                    height: 15,
+                                    shape: RoundedRectangle(2),
+                                  ),
                                 ),
                               )
                             : Text('—', style: cellStyle),
@@ -476,13 +481,17 @@ class _TorrentPeersTabState extends State<TorrentPeersTab> {
                         children: [
                           Row(
                             children: [
-                              if (peer.countryFlag != null) ...[
+                              if (peer.countryCode != null) ...[
                                 Tooltip(
                                   message:
                                       peer.countryName ?? peer.countryCode!,
-                                  child: Text(
-                                    peer.countryFlag!,
-                                    style: const TextStyle(fontSize: 14),
+                                  child: CountryFlag.fromCountryCode(
+                                    peer.countryCode!,
+                                    theme: const ImageTheme(
+                                      width: 20,
+                                      height: 14,
+                                      shape: RoundedRectangle(2),
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 6),

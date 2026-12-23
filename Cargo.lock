@@ -1083,6 +1083,7 @@ dependencies = [
  "hydroxy_utils",
  "maxminddb",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sha1 0.10.6",
@@ -1093,6 +1094,7 @@ dependencies = [
  "tracing",
  "url",
  "urlencoding",
+ "webpki-roots",
 ]
 
 [[package]]
