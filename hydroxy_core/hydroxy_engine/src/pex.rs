@@ -44,10 +44,7 @@ pub fn build_extended_handshake_with_metadata(metadata_size: Option<usize>) -> V
     root.insert(b"m".to_vec(), BencodedValue::Dictionary(m_dict));
     if let Some(sz) = metadata_size {
         if sz > 0 {
-            root.insert(
-                b"metadata_size".to_vec(),
-                BencodedValue::Integer(sz as i64),
-            );
+            root.insert(b"metadata_size".to_vec(), BencodedValue::Integer(sz as i64));
         }
     }
     root.insert(

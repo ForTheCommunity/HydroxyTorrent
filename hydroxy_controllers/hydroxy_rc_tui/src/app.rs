@@ -850,8 +850,10 @@ impl App {
                 sequential,
                 error,
             } => {
-                self.handle_add_torrent_key(key, field, source, storage, category, sequential, error)
-                    .await;
+                self.handle_add_torrent_key(
+                    key, field, source, storage, category, sequential, error,
+                )
+                .await;
                 return;
             }
             ModalState::CreateCategory {
@@ -870,8 +872,14 @@ impl App {
                 torrent_count,
                 delete_files,
             } => {
-                self.handle_delete_category_key(key, storage, category, torrent_count, delete_files)
-                    .await;
+                self.handle_delete_category_key(
+                    key,
+                    storage,
+                    category,
+                    torrent_count,
+                    delete_files,
+                )
+                .await;
                 return;
             }
             ModalState::RemoveConfirm {
@@ -1672,7 +1680,8 @@ impl App {
                 let src = source.trim();
                 let cat = category.trim();
                 if src.is_empty() {
-                    error = Some("Enter a magnet:? link or local /path/to/file.torrent".to_string());
+                    error =
+                        Some("Enter a magnet:? link or local /path/to/file.torrent".to_string());
                 } else if cat.is_empty() {
                     error = Some("Category is required (type a new one or use ←/→)".to_string());
                 } else if src.len() >= 8 && src[..8].eq_ignore_ascii_case("magnet:?") {

@@ -56,7 +56,10 @@ pub async fn announce(tracker: &Tracker) -> Result<TrackerResponse, TrackerError
     }
 
     Err(last_err.unwrap_or_else(|| {
-        TrackerError::NetworkError(format!("No reachable UDP endpoint for {}", tracker.announce_url))
+        TrackerError::NetworkError(format!(
+            "No reachable UDP endpoint for {}",
+            tracker.announce_url
+        ))
     }))
 }
 

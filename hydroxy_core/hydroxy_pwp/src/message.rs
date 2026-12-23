@@ -36,12 +36,13 @@ pub enum PeerMessage {
     SuggestPiece(u32), // ID = 13 (0x0D), length = 5
     HaveAll,           // ID = 14 (0x0E), length = 1
     HaveNone,          // ID = 15 (0x0F), length = 1
-    RejectRequest {    // ID = 16 (0x10), length = 13
+    RejectRequest {
+        // ID = 16 (0x10), length = 13
         index: u32,
         begin: u32,
         length: u32,
     },
-    AllowedFast(u32),  // ID = 17 (0x11), length = 5
+    AllowedFast(u32), // ID = 17 (0x11), length = 5
 }
 
 impl PeerMessage {
@@ -537,7 +538,10 @@ mod tests {
     async fn test_bep0006_wire_encoding_and_validation() {
         // Verify exact BEP 0006 wire opcodes and lengths
         let mut buf = Vec::new();
-        PeerMessage::SuggestPiece(0x01020304).write(&mut buf).await.unwrap();
+        PeerMessage::SuggestPiece(0x01020304)
+            .write(&mut buf)
+            .await
+            .unwrap();
         assert_eq!(buf, vec![0, 0, 0, 5, 0x0D, 1, 2, 3, 4]);
 
         buf.clear();
@@ -563,7 +567,10 @@ mod tests {
         );
 
         buf.clear();
-        PeerMessage::AllowedFast(1059).write(&mut buf).await.unwrap();
+        PeerMessage::AllowedFast(1059)
+            .write(&mut buf)
+            .await
+            .unwrap();
         assert_eq!(buf, vec![0, 0, 0, 5, 0x11, 0, 0, 0x04, 0x23]);
 
         // Malformed payload lengths must be rejected

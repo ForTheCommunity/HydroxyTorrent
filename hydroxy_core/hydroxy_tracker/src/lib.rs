@@ -117,7 +117,11 @@ enum DnsParseResult {
     ServerFailure,
 }
 
-fn parse_dns_response(buf: &[u8], expected_tx_id: u16, expected_qtype: u16) -> Option<DnsParseResult> {
+fn parse_dns_response(
+    buf: &[u8],
+    expected_tx_id: u16,
+    expected_qtype: u16,
+) -> Option<DnsParseResult> {
     if buf.len() < 12 {
         return None;
     }
@@ -285,10 +289,7 @@ impl Drop for InflightGuard {
 
 /// Pure-async, zero-OS-thread dual-stack DNS resolver (`A` + `AAAA`) with request coalescing
 /// and positive/negative caching. Returns all resolved `SocketAddr`s (IPv4 ordered before IPv6).
-pub async fn resolve_host_ports(
-    host: &str,
-    port: u16,
-) -> Result<Vec<SocketAddr>, TrackerError> {
+pub async fn resolve_host_ports(host: &str, port: u16) -> Result<Vec<SocketAddr>, TrackerError> {
     let trimmed = host.trim_matches(|c| c == '[' || c == ']');
     if let Ok(ip) = trimmed.parse::<IpAddr>() {
         return Ok(vec![SocketAddr::new(Peer::normalize_ip(ip), port)]);
@@ -320,10 +321,7 @@ pub async fn resolve_host_ports(
                             host, port
                         )));
                     }
-                    return Ok(cached
-                        .iter()
-                        .map(|&ip| SocketAddr::new(ip, port))
-                        .collect());
+                    return Ok(cached.iter().map(|&ip| SocketAddr::new(ip, port)).collect());
                 } else {
                     cache.remove(&key);
                 }

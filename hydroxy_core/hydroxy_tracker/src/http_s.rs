@@ -180,9 +180,13 @@ pub fn convert(decoded_tracker_response: &BencodedValue) -> Result<TrackerRespon
                 for item in items {
                     if let BencodedValue::Dictionary(pdict) = item {
                         let ip_opt = match pdict.get(&b"ip"[..]) {
-                            Some(BencodedValue::String(s)) => std::str::from_utf8(s)
-                                .ok()
-                                .and_then(|txt| txt.trim_matches(|c| c == '[' || c == ']').parse::<IpAddr>().ok()),
+                            Some(BencodedValue::String(s)) => {
+                                std::str::from_utf8(s).ok().and_then(|txt| {
+                                    txt.trim_matches(|c| c == '[' || c == ']')
+                                        .parse::<IpAddr>()
+                                        .ok()
+                                })
+                            }
                             _ => None,
                         };
                         let port_opt = match pdict.get(&b"port"[..]) {

@@ -803,7 +803,10 @@ pub async fn remove_downloaded_content(
             hydroxy_storage_io::file_region::INCOMPLETE_FILE_SUFFIX
         ));
         if !android_saf::is_saf_path_ref(&part_content_path) && part_content_path.is_file() {
-            tracing::info!("Removing incomplete downloaded file: {:?}", part_content_path);
+            tracing::info!(
+                "Removing incomplete downloaded file: {:?}",
+                part_content_path
+            );
             let _ = tokio::fs::remove_file(&part_content_path).await;
         }
 
@@ -830,7 +833,10 @@ pub async fn remove_downloaded_content(
             hydroxy_storage_io::file_region::INCOMPLETE_FILE_SUFFIX
         ));
         if !android_saf::is_saf_path_ref(&part_direct_path) && part_direct_path.is_file() {
-            tracing::info!("Removing incomplete downloaded file: {:?}", part_direct_path);
+            tracing::info!(
+                "Removing incomplete downloaded file: {:?}",
+                part_direct_path
+            );
             let _ = tokio::fs::remove_file(&part_direct_path).await;
         }
     }

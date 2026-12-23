@@ -104,10 +104,7 @@ mod tests {
         assert_eq!(set_k7, vec![1059, 431, 808, 1217, 287, 376, 1188]);
 
         let set_k9 = generate_allowed_fast_set(ip, &info_hash, num_pieces, 9);
-        assert_eq!(
-            set_k9,
-            vec![1059, 431, 808, 1217, 287, 376, 1188, 353, 508]
-        );
+        assert_eq!(set_k9, vec![1059, 431, 808, 1217, 287, 376, 1188, 353, 508]);
     }
 
     #[test]
@@ -129,8 +126,12 @@ mod tests {
         }
 
         // Zero pieces or k = 0 returns empty Vec
-        assert!(generate_allowed_fast_set(Ipv4Addr::new(10, 0, 0, 5), &info_hash, 0, 10).is_empty());
-        assert!(generate_allowed_fast_set(Ipv4Addr::new(10, 0, 0, 5), &info_hash, 100, 0).is_empty());
+        assert!(
+            generate_allowed_fast_set(Ipv4Addr::new(10, 0, 0, 5), &info_hash, 0, 10).is_empty()
+        );
+        assert!(
+            generate_allowed_fast_set(Ipv4Addr::new(10, 0, 0, 5), &info_hash, 100, 0).is_empty()
+        );
 
         // IPv6 /48 subnet masking: same /48 produces identical Allowed Fast set
         let v6_a: IpAddr = "2406:9cc0:200:1521::1".parse().unwrap();

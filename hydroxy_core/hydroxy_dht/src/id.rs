@@ -258,8 +258,14 @@ mod tests {
 
     #[test]
     fn test_compact_nodes_v4_and_v6_roundtrip() {
-        let node1 = NodeInfo::new_v4([1u8; 20], SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 10), 6881));
-        let node2 = NodeInfo::new_v4([2u8; 20], SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 1), 51413));
+        let node1 = NodeInfo::new_v4(
+            [1u8; 20],
+            SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 10), 6881),
+        );
+        let node2 = NodeInfo::new_v4(
+            [2u8; 20],
+            SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 1), 51413),
+        );
 
         let encoded = compact_nodes_encode(&[node1, node2]);
         assert_eq!(encoded.len(), 52);

@@ -86,7 +86,15 @@ pub fn draw(f: &mut Frame, app: &App) {
             category,
             torrent_count,
             delete_files,
-        } => draw_delete_category_modal(f, &p, area, storage, category, *torrent_count, *delete_files),
+        } => draw_delete_category_modal(
+            f,
+            &p,
+            area,
+            storage,
+            category,
+            *torrent_count,
+            *delete_files,
+        ),
         ModalState::RemoveConfirm {
             delete_files,
             targets,
@@ -1349,8 +1357,14 @@ fn draw_help_modal(f: &mut Frame, p: &ThemePalette, area: Rect) {
             "Switch Details tab (General, Trackers, Peers, Content)",
         ),
         row("[ / ]", "Previous / Next Details tab"),
-        row("n", "Add Magnet link (BEP 09) or upload local .torrent file"),
-        row("+ / f (Sidebar)", "Create new category or nested subcategory folder"),
+        row(
+            "n",
+            "Add Magnet link (BEP 09) or upload local .torrent file",
+        ),
+        row(
+            "+ / f (Sidebar)",
+            "Create new category or nested subcategory folder",
+        ),
         row("r / p", "Resume / Pause selected torrent(s)"),
         row(
             "c / a",
@@ -1424,7 +1438,8 @@ fn draw_add_torrent_modal(
             Style::default().fg(p.text_secondary)
         }
     };
-    let cur = |target: AddTorrentField| -> &'static str { if field == target { "█" } else { "" } };
+    let cur =
+        |target: AddTorrentField| -> &'static str { if field == target { "█" } else { "" } };
 
     let has_cats = app
         .storages
@@ -1475,7 +1490,11 @@ fn draw_add_torrent_modal(
         Line::from(vec![
             Span::styled("  Sequential:    ", lbl_style(AddTorrentField::Sequential)),
             Span::styled(
-                if sequential { "[✓] Enabled" } else { "[ ] Disabled" },
+                if sequential {
+                    "[✓] Enabled"
+                } else {
+                    "[ ] Disabled"
+                },
                 Style::default().fg(if sequential {
                     p.accent_green
                 } else {
@@ -1640,7 +1659,10 @@ fn draw_delete_category_modal(
         )),
         Line::from(""),
         Line::from(Span::styled(
-            format!("  {} Also delete downloaded folder & files from disk", checkbox),
+            format!(
+                "  {} Also delete downloaded folder & files from disk",
+                checkbox
+            ),
             Style::default()
                 .fg(if delete_files {
                     p.accent_red

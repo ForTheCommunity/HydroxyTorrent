@@ -154,9 +154,7 @@ impl MagnetFileSpec {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            if magnet_opt.is_none()
-                && line.len() >= 8
-                && line[..8].eq_ignore_ascii_case("magnet:?")
+            if magnet_opt.is_none() && line.len() >= 8 && line[..8].eq_ignore_ascii_case("magnet:?")
             {
                 magnet_opt = Some(MagnetUri::parse(line)?);
             } else if let Some((k, v)) = line.split_once('=') {
