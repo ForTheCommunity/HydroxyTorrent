@@ -15,6 +15,12 @@ pub mod errors;
 
 pub const CURRENT_STATE_VERSION: i64 = 1;
 
+// File Priority
+pub const FILE_PRIORITY_SKIP: u8 = 0;
+pub const FILE_PRIORITY_NORMAL: u8 = 1;
+pub const FILE_PRIORITY_HIGH: u8 = 2;
+pub const FILE_PRIORITY_MAX: u8 = 3;
+
 #[derive(Clone, Debug)]
 pub struct TorrentState {
     pub info_hash_v1: String,
@@ -25,6 +31,7 @@ pub struct TorrentState {
     pub paused: i64,
     pub sequential: i64,
     pub pieces: Vec<u8>,
+    pub file_priority: Vec<u8>,
     pub trackers: Vec<String>,
 }
 
@@ -56,6 +63,16 @@ impl From<TorrentState> for BencodedValue {
         );
         map.insert(b"pieces".to_vec(), BencodedValue::String(state.pieces));
 
+        let file_priority: Vec<BencodedValue> = state
+            .file_priority
+            .into_iter()
+            .map(|p| BencodedValue::Integer(limit_file_priority(p) as i64))
+            .collect();
+        map.insert(
+            b"file_priority".to_vec(),
+            BencodedValue::List(file_priority),
+        );
+
         let trackers: Vec<BencodedValue> = state
             .trackers
             .into_iter()
@@ -77,15 +94,22 @@ impl TorrentState {
     /// 6. `paused`
     /// 7. `sequential`
     /// 8. `pieces`
-    /// 9. `trackers` (bottom)
+    /// 9. `file_priority`
+    /// 10. `trackers` (bottom)
     pub fn encode_state(&self) -> Vec<u8> {
+        let file_priority: Vec<BencodedValue> = self
+            .file_priority
+            .iter()
+            .map(|&p| BencodedValue::Integer(limit_file_priority(p) as i64))
+            .collect();
+
         let trackers: Vec<BencodedValue> = self
             .trackers
             .iter()
             .map(|t| BencodedValue::String(t.as_bytes().to_vec()))
             .collect();
 
-        let entries: [(&[u8], BencodedValue); 9] = [
+        let entries: [(&[u8], BencodedValue); 10] = [
             (
                 b"info_hash_v1",
                 BencodedValue::String(self.info_hash_v1.as_bytes().to_vec()),
@@ -103,6 +127,7 @@ impl TorrentState {
             (b"paused", BencodedValue::Integer(self.paused)),
             (b"sequential", BencodedValue::Integer(self.sequential)),
             (b"pieces", BencodedValue::String(self.pieces.clone())),
+            (b"file_priority", BencodedValue::List(file_priority)),
             (b"trackers", BencodedValue::List(trackers)),
         ];
 
@@ -133,6 +158,8 @@ impl TorrentState {
 
             let total_pieces = torrent_info.info.pieces.len() / 20;
             let bitfield_len = (total_pieces + 7) / 8;
+            let file_count = torrent_info.info.files.len().max(1);
+
             Self::save_state(TorrentState {
                 info_hash_v1: OtherInfos::to_sha1(&torrent_info.other_infos.info_hash),
                 version: CURRENT_STATE_VERSION,
@@ -142,6 +169,7 @@ impl TorrentState {
                 paused: 0,
                 sequential: 0,
                 pieces: vec![0; bitfield_len],
+                file_priority: vec![FILE_PRIORITY_NORMAL; file_count],
                 trackers: torrent_info.announce_list.clone(),
             })
             .await?;
@@ -172,7 +200,7 @@ impl TorrentState {
         let encoded_data = state.encode_state();
 
         let state_dir = HydroxyConfig::state_dir()?;
-        
+
         if android_saf::is_saf_path_ref(&state_dir) {
             let dir_str = state_dir.to_string_lossy().to_string();
             let file_str = state_dir.join(&file_name).to_string_lossy().to_string();
@@ -245,6 +273,20 @@ impl TorrentState {
         let sequential = dictionary.get_int(b"sequential").unwrap_or(0);
         let pieces: Vec<u8> = dictionary.get_string(b"pieces").unwrap().to_vec();
 
+        let file_priority: Vec<u8> = dictionary
+            .get_list(b"file_priority")
+            .map(|list| {
+                list.iter()
+                    .map(|v| match v {
+                        BencodedValue::Integer(n) => {
+                            limit_file_priority((*n).clamp(0, FILE_PRIORITY_MAX as i64) as u8)
+                        }
+                        _ => FILE_PRIORITY_NORMAL,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
         let trackers = dictionary
             .get_list(b"trackers")
             .unwrap_or(&vec![])
@@ -276,8 +318,23 @@ impl TorrentState {
             paused,
             sequential,
             pieces,
+            file_priority,
             trackers,
         })
+    }
+}
+
+// limit file priority
+pub fn limit_file_priority(priority: u8) -> u8 {
+    priority.min(FILE_PRIORITY_MAX)
+}
+
+pub fn file_priority_label(priority: u8) -> &'static str {
+    match priority {
+        FILE_PRIORITY_SKIP => "Skip",
+        FILE_PRIORITY_NORMAL => "Normal",
+        FILE_PRIORITY_HIGH => "High",
+        _ => "Maximum",
     }
 }
 
@@ -296,6 +353,12 @@ mod tests {
             paused: 1,
             sequential: 1,
             pieces: vec![0b10101010, 0b11110000],
+            file_priority: vec![
+                FILE_PRIORITY_SKIP,
+                FILE_PRIORITY_NORMAL,
+                FILE_PRIORITY_HIGH,
+                FILE_PRIORITY_MAX,
+            ],
             trackers: vec!["http://tracker.example.com/announce".to_string()],
         };
 
@@ -313,6 +376,7 @@ mod tests {
         assert_eq!(decoded.paused, 1);
         assert_eq!(decoded.sequential, 1);
         assert_eq!(decoded.pieces, original.pieces);
+        assert_eq!(decoded.file_priority, original.file_priority);
         assert_eq!(decoded.trackers, original.trackers);
         assert_eq!(decoded.total_downloaded, 10485760);
         assert_eq!(decoded.total_uploaded, 5242880);
