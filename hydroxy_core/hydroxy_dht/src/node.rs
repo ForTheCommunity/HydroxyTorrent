@@ -47,6 +47,9 @@ pub struct DHTConfig {
     pub bind_addr: SocketAddrV4,
     pub bind_addr_v6: Option<SocketAddrV6>,
     pub enable_ipv6: bool,
+    /// BEP 0043: Advertise `"ro": 1` on outgoing queries so remote nodes do not
+    /// add this node to their routing tables (defaults to `true` on mobile platforms).
+    pub read_only: bool,
     pub local_id: Option<NodeId>,
     pub bootstrap_routers: Vec<String>,
     pub query_timeout: Duration,
@@ -58,6 +61,7 @@ impl Default for DHTConfig {
             bind_addr: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0),
             bind_addr_v6: None,
             enable_ipv6: true,
+            read_only: cfg!(any(target_os = "android", target_os = "ios")),
             local_id: None,
             bootstrap_routers: DEFAULT_BOOTSTRAP_ROUTERS
                 .iter()
@@ -266,11 +270,12 @@ impl DHTNode {
                 KRPCMessage::Query {
                     transaction_id,
                     query,
+                    read_only,
                 } => {
                     let inner_clone = Arc::clone(&inner);
                     tokio::spawn(async move {
                         inner_clone
-                            .handle_query(transaction_id, query, src_addr)
+                            .handle_query(transaction_id, query, read_only, src_addr)
                             .await;
                     });
                 }
@@ -436,6 +441,7 @@ impl DHTHandle {
         let msg = KRPCMessage::Query {
             transaction_id: tx_id.clone(),
             query,
+            read_only: self.inner.config.read_only,
         };
         let bytes = msg.to_bytes();
 
@@ -904,7 +910,13 @@ impl DHTInner {
         }
     }
 
-    async fn handle_query(&self, tx_id: Vec<u8>, query: QueryPayload, from: SocketAddr) {
+    async fn handle_query(
+        &self,
+        tx_id: Vec<u8>,
+        query: QueryPayload,
+        read_only: bool,
+        from: SocketAddr,
+    ) {
         let sender_id = match &query {
             QueryPayload::Ping { id } => *id,
             QueryPayload::FindNode { id, .. } => *id,
@@ -912,8 +924,11 @@ impl DHTInner {
             QueryPayload::AnnouncePeer { id, .. } => *id,
         };
 
-        self.inject_discovered_node(NodeInfo::new(sender_id, from))
-            .await;
+        // BEP 0043: Never insert read-only (`ro: 1`) peers into our routing table.
+        if !read_only {
+            self.inject_discovered_node(NodeInfo::new(sender_id, from))
+                .await;
+        }
 
         let res_msg = match query {
             QueryPayload::Ping { .. } => KRPCMessage::Response {

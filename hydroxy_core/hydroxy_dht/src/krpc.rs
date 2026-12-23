@@ -68,6 +68,8 @@ pub enum KRPCMessage {
     Query {
         transaction_id: Vec<u8>,
         query: QueryPayload,
+        /// BEP 0043: Read-only DHT node flag (`"ro": 1` in top-level KRPC dictionary).
+        read_only: bool,
     },
     Response {
         transaction_id: Vec<u8>,
@@ -144,8 +146,13 @@ impl KRPCMessage {
         );
 
         match self {
-            KRPCMessage::Query { query, .. } => {
+            KRPCMessage::Query {
+                query, read_only, ..
+            } => {
                 map.insert(b"y".to_vec(), BencodedValue::String(b"q".to_vec()));
+                if *read_only {
+                    map.insert(b"ro".to_vec(), BencodedValue::Integer(1));
+                }
 
                 let mut args = BTreeMap::new();
 
@@ -394,9 +401,15 @@ impl KRPCMessage {
                     }
                 };
 
+                let read_only = matches!(
+                    dict.get(b"ro".as_slice()),
+                    Some(BencodedValue::Integer(1))
+                );
+
                 Ok(KRPCMessage::Query {
                     transaction_id,
                     query,
+                    read_only,
                 })
             }
 
@@ -540,6 +553,7 @@ mod tests {
         let msg = KRPCMessage::Query {
             transaction_id: b"aa".to_vec(),
             query: QueryPayload::Ping { id: [1u8; 20] },
+            read_only: false,
         };
         let encoded = msg.to_bytes();
         let decoded = KRPCMessage::from_bytes(&encoded).unwrap();
@@ -555,6 +569,30 @@ mod tests {
     }
 
     #[test]
+    fn test_bep0043_read_only_query_roundtrip() {
+        let ro_msg = KRPCMessage::Query {
+            transaction_id: b"ro".to_vec(),
+            query: QueryPayload::Ping { id: [7u8; 20] },
+            read_only: true,
+        };
+        let encoded = ro_msg.to_bytes();
+        assert!(encoded.windows(6).any(|w| w == b"2:roi1"));
+        assert_eq!(KRPCMessage::from_bytes(&encoded).unwrap(), ro_msg);
+
+        let normal_msg = KRPCMessage::Query {
+            transaction_id: b"no".to_vec(),
+            query: QueryPayload::Ping { id: [7u8; 20] },
+            read_only: false,
+        };
+        let normal_encoded = normal_msg.to_bytes();
+        assert!(!normal_encoded.windows(4).any(|w| w == b"2:ro"));
+        assert_eq!(
+            KRPCMessage::from_bytes(&normal_encoded).unwrap(),
+            normal_msg
+        );
+    }
+
+    #[test]
     fn test_bep0032_find_node_and_get_peers_dual_stack_roundtrip() {
         let msg = KRPCMessage::Query {
             transaction_id: b"t1".to_vec(),
@@ -563,6 +601,7 @@ mod tests {
                 target: [2u8; 20],
                 want: WantFlags::BOTH,
             },
+            read_only: false,
         };
         let encoded = msg.to_bytes();
         let decoded = KRPCMessage::from_bytes(&encoded).unwrap();
@@ -619,6 +658,7 @@ mod tests {
                 token: b"secret_tok".to_vec(),
                 implied_port: true,
             },
+            read_only: false,
         };
         let encoded = msg.to_bytes();
         let decoded = KRPCMessage::from_bytes(&encoded).unwrap();
