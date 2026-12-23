@@ -957,6 +957,7 @@ impl TorrentTask {
                 total_torrent_size,
                 total_pieces,
                 parts_file.as_deref(),
+                Some((&self.stats_registry, &info_hash_sha1)),
             )
             .await;
             drop(map_guard);
@@ -1975,6 +1976,7 @@ impl TorrentTask {
                                     total_torrent_size,
                                     total_pieces,
                                     parts_file.as_deref(),
+                                    Some((&self.stats_registry, &info_hash_sha1)),
                                 ).await
                             };
 

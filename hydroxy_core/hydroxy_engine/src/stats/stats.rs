@@ -135,6 +135,7 @@ pub struct TorrentStats {
     pub peers_stats: HashMap<(IpAddr, u16), PeerStats>,
     pub started_at: Instant,
     pub custom_status: Option<String>,
+    pub checking_progress: Option<f64>,
     pub sequential: bool,
     pub bitfield: Vec<u8>,
     pub trackers: Vec<TrackerStats>,
@@ -192,6 +193,7 @@ impl TorrentStats {
             peers_stats: HashMap::new(),
             started_at: Instant::now(),
             custom_status: None,
+            checking_progress: None,
             sequential: false,
             bitfield: Vec::new(),
             trackers,
@@ -222,6 +224,7 @@ impl TorrentStats {
             active_peers: self.peers_stats.len(),
             started_duration_secs: self.started_at.elapsed().as_secs(),
             custom_status: self.custom_status.clone(),
+            checking_progress: self.checking_progress,
             sequential: self.sequential,
         }
     }
@@ -328,6 +331,7 @@ pub struct TorrentStatsSnapshot {
     pub active_peers: usize,
     pub started_duration_secs: u64,
     pub custom_status: Option<String>,
+    pub checking_progress: Option<f64>,
     pub sequential: bool,
 }
 

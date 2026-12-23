@@ -481,7 +481,36 @@ impl StatsRegistry {
     /// Set custom status string for torrent (e.g. "paused", "checking").
     pub fn set_status(&self, info_hash: &str, status: Option<String>) {
         if let Some(mut torrent) = self.torrents.get_mut(info_hash) {
+            if status.as_deref() == Some("checking") {
+                torrent.checking_progress = Some(0.0);
+            } else {
+                torrent.checking_progress = None;
+            }
             torrent.custom_status = status;
+        }
+    }
+
+    /// Updates live recheck scan progress (0.0..=1.0) and incremental verified bitfield
+    /// so both overall torrent checking % and per-file % update in real time.
+    pub fn update_recheck_progress(
+        &self,
+        info_hash: &str,
+        checked_pieces: usize,
+        total_pieces: usize,
+        bitfield: &[u8],
+        completed_pieces: usize,
+        completed_bytes: u64,
+    ) {
+        if let Some(mut torrent) = self.torrents.get_mut(info_hash) {
+            let pct = if total_pieces > 0 {
+                (checked_pieces as f64 / total_pieces as f64).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            torrent.checking_progress = Some(pct);
+            torrent.bitfield = bitfield.to_vec();
+            torrent.completed_pieces = completed_pieces;
+            torrent.downloaded_bytes = completed_bytes.min(torrent.total_bytes);
         }
     }
 

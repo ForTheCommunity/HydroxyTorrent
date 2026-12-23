@@ -22,7 +22,9 @@ pub fn list_torrents() -> Vec<FrbTorrentItem> {
         .into_iter()
         .map(|snap| {
             let is_complete = snap.total_pieces > 0 && snap.completed_pieces >= snap.total_pieces;
-            let progress = if snap.total_pieces > 0 {
+            let progress = if snap.custom_status.as_deref() == Some("checking") {
+                snap.checking_progress.unwrap_or(0.0).clamp(0.0, 1.0)
+            } else if snap.total_pieces > 0 {
                 (snap.completed_pieces as f64 / snap.total_pieces as f64).clamp(0.0, 1.0)
             } else {
                 0.0
@@ -163,7 +165,9 @@ pub fn get_torrent_details(info_hash: String) -> Option<FrbTorrentDetail> {
     let pieces = base64::engine::general_purpose::STANDARD.encode(&bitfield);
 
     let is_complete = snap.total_pieces > 0 && snap.completed_pieces >= snap.total_pieces;
-    let progress = if snap.total_pieces > 0 {
+    let progress = if snap.custom_status.as_deref() == Some("checking") {
+        snap.checking_progress.unwrap_or(0.0).clamp(0.0, 1.0)
+    } else if snap.total_pieces > 0 {
         (snap.completed_pieces as f64 / snap.total_pieces as f64).clamp(0.0, 1.0)
     } else {
         0.0
