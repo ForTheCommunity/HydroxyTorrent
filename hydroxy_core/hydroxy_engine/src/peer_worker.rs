@@ -337,7 +337,9 @@ impl PeerWorker {
             if supports_dht && !is_private {
                 if let Some(ref dht) = dht_handle {
                     if let Ok(addr) = dht.local_addr() {
-                        PeerMessage::Port(addr.port()).write(&mut tcp_stream).await?;
+                        PeerMessage::Port(addr.port())
+                            .write(&mut tcp_stream)
+                            .await?;
                     }
                 }
             }
@@ -1570,6 +1572,7 @@ mod tests {
             paused: 0,
             sequential: 0,
             pieces: vec![0u8; (total_pieces + 7) / 8],
+            file_priority: Vec::new(),
             trackers: Vec::new(),
         };
         PeerWorker {
@@ -1872,7 +1875,12 @@ mod tests {
         dup_worker.connected_peer_ids = Arc::clone(&shared_peer_ids);
         dup_worker.stats_registry = Arc::clone(&stats_reg);
         // Second connection with already-active `remote_id` exits cleanly (`Ok(())`) without registering in StatsRegistry
-        assert!(dup_worker.start_inbound(dup_stream, remote_id).await.is_ok());
+        assert!(
+            dup_worker
+                .start_inbound(dup_stream, remote_id)
+                .await
+                .is_ok()
+        );
         assert!(stats_reg.snapshot_peers(&ih_hex).is_empty());
         assert!(shared_peer_ids.lock().await.contains(&remote_id));
 

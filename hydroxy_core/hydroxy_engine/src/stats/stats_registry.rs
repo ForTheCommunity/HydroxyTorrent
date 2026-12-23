@@ -378,6 +378,17 @@ impl StatsRegistry {
             .unwrap_or_default()
     }
 
+    /// Updates per-file priority labels (`Skip`, `Normal`, `High`, `Maximum`) in the stats snapshot.
+    pub fn set_file_priorities(&self, info_hash: &str, file_priorities: &[u8]) {
+        if let Some(mut torrent) = self.torrents.get_mut(info_hash) {
+            for (i, file) in torrent.files.iter_mut().enumerate() {
+                if let Some(&prio) = file_priorities.get(i) {
+                    file.priority = hydroxy_state::file_priority_label(prio).to_string();
+                }
+            }
+        }
+    }
+
     /// Called by HTTP API to fetch file list with calculated download progress for a given torrent.
     pub fn snapshot_files(&self, info_hash: &str) -> Vec<TorrentFileStats> {
         if let Some(torrent) = self.torrents.get(info_hash) {
@@ -484,7 +495,11 @@ impl StatsRegistry {
             if let Some(ref mut list) = *guard {
                 if let Some(target) = list.iter_mut().find(|s| s.name == storage_name) {
                     let mut prefix = String::new();
-                    for seg in trimmed.split('/').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                    for seg in trimmed
+                        .split('/')
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                    {
                         if !prefix.is_empty() {
                             prefix.push('/');
                         }

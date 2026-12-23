@@ -10,6 +10,7 @@ pub enum TorrentCommand {
     Recheck,
     Reannounce,
     SetSequential(bool),
+    SetFilePriorities(Vec<(usize, u8)>),
     Remove,
     Shutdown,
 }

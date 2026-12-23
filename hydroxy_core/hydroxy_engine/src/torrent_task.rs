@@ -450,6 +450,7 @@ impl TorrentTask {
                             self.stats_registry.set_sequential(&info_hash_sha1, val);
                             persist_magnet_stub(&magnet_stub_path, spec.to_file_content()).await;
                         }
+                        TorrentCommand::SetFilePriorities(_) => {}
                         TorrentCommand::Reannounce => {
                             if !is_paused {
                                 if let Some(ref lpd) = self.lpd_handle {
@@ -714,6 +715,7 @@ impl TorrentTask {
                     paused: 0,
                     sequential: 0,
                     pieces: vec![0; bitfield_len],
+                    file_priority: Vec::new(),
                     trackers: torrent_info.announce_list.clone(),
                 });
             state.sequential = if spec.sequential { 1 } else { 0 };
@@ -767,7 +769,16 @@ impl TorrentTask {
 
         // filemap
         let initial_file_map = FileRegion::build_file_map(&torrent_info, &active_root_dir);
+        let file_spans: Vec<(u64, u64)> = initial_file_map
+            .iter()
+            .map(|r| (r.offset_in_torrent, r.length))
+            .collect();
         let total_torrent_size: u64 = initial_file_map.iter().map(|r| r.length).sum();
+        if hot_state.file_priority.len() != initial_file_map.len() {
+            hot_state
+                .file_priority
+                .resize(initial_file_map.len(), hydroxy_state::FILE_PRIORITY_NORMAL);
+        }
         let file_map = Arc::new(RwLock::new(initial_file_map));
         let total_pieces = torrent_info.info.pieces.len() / 20;
         let piece_length = torrent_info.info.piece_length as u32;
@@ -844,6 +855,11 @@ impl TorrentTask {
                         .unwrap_or(&region.path)
                         .trim_start_matches('/')
                         .to_string();
+                    let f_p = hot_state
+                        .file_priority
+                        .get(i)
+                        .copied()
+                        .unwrap_or(hydroxy_state::FILE_PRIORITY_NORMAL);
                     TorrentFileStats {
                         id: i,
                         name,
@@ -851,7 +867,7 @@ impl TorrentTask {
                         size: region.length,
                         offset: region.offset_in_torrent,
                         progress: 0.0,
-                        priority: "Normal".to_string(),
+                        priority: hydroxy_state::file_priority_label(f_p).to_string(),
                     }
                 })
                 .collect()
@@ -956,7 +972,18 @@ impl TorrentTask {
 
         let mut is_paused = hot_state.paused == 1;
         let is_sequential = hot_state.sequential == 1;
-        piece_allocator.lock().await.sequential = is_sequential;
+        {
+            let mut alloc = piece_allocator.lock().await;
+            alloc.sequential = is_sequential;
+            let piece_prios = PieceAllocator::compute_piece_priorities(
+                &file_spans,
+                &hot_state.file_priority,
+                piece_length as u64,
+                total_pieces,
+            );
+            alloc.set_piece_priorities(piece_prios);
+        }
+
         self.stats_registry
             .set_sequential(&info_hash_sha1, is_sequential);
 
@@ -1518,6 +1545,78 @@ impl TorrentTask {
                             state.sequential = if val { 1 } else { 0 };
                             let _ = TorrentState::save_state(state.clone()).await;
                         }
+
+
+                        TorrentCommand::SetFilePriorities(updates) => {
+                            let updated_file_priorities = {
+                                let mut state = torrent_state.lock().await;
+                                if state.file_priority.len() != file_spans.len() {
+                                    state.file_priority.resize(
+                                        file_spans.len(),
+                                        hydroxy_state::FILE_PRIORITY_NORMAL,
+                                    );
+                                }
+                                for (file_idx, raw_prio) in updates {
+                                    if file_idx < state.file_priority.len() {
+                                        state.file_priority[file_idx] =
+                                            hydroxy_state::limit_file_priority(raw_prio);
+                                    }
+                                }
+                                let snapshot = state.file_priority.clone();
+                                let _ = TorrentState::save_state(state.clone()).await;
+                                snapshot
+                            };
+
+                            let piece_prios = PieceAllocator::compute_piece_priorities(
+                                &file_spans,
+                                &updated_file_priorities,
+                                piece_length as u64,
+                                total_pieces,
+                            );
+                            let all_done = {
+                                let mut alloc = piece_allocator.lock().await;
+                                alloc.set_piece_priorities(piece_prios);
+                                alloc.all_complete()
+                            };
+
+                            self.stats_registry
+                                .set_file_priorities(&info_hash_sha1, &updated_file_priorities);
+
+                            if !is_paused {
+                                if all_done {
+                                    if has_download_slot {
+                                        self.queue_manager.release_download_slot(&info_hash).await;
+                                        has_download_slot = false;
+                                    }
+                                    is_active_for_announce
+                                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                                    self.stats_registry
+                                        .set_status(&info_hash_sha1, Some("seeding".to_string()));
+                                } else if !has_download_slot {
+                                    let (active, rx) =
+                                        self.queue_manager.acquire_download_slot(info_hash).await;
+                                    slot_rx = rx;
+                                    if active {
+                                        has_download_slot = true;
+                                        is_active_for_announce
+                                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                                        self.stats_registry.set_status(&info_hash_sha1, None);
+                                    } else {
+                                        is_active_for_announce
+                                            .store(false, std::sync::atomic::Ordering::Relaxed);
+                                        self.stats_registry.set_status(
+                                            &info_hash_sha1,
+                                            Some("queued".to_string()),
+                                        );
+                                    }
+                                }
+                            }
+                            info!(
+                                "Updated file priorities for torrent {} (all_done={})",
+                                info_hash_sha1, all_done
+                            );
+                        }
+
                         TorrentCommand::Resume => {
                             info!(target: "major", "Torrent resumed: {}", info_hash_sha1);
                             is_paused = false;
@@ -1671,6 +1770,7 @@ impl TorrentTask {
                                 }
                             }
                         }
+
                         TorrentCommand::Recheck => {
                             info!(target: "major", "Force recheck initiated for: {}", info_hash_sha1);
                             worker_set.shutdown().await;
@@ -1876,6 +1976,7 @@ impl TorrentTask {
                                 }
                             }
                         }
+
                         TorrentCommand::Reannounce => {
                             info!("Manual reannounce initiated for: {}", info_hash_sha1);
                             let (downloaded, remaining) = {

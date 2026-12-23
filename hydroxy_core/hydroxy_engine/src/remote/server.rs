@@ -22,7 +22,8 @@ use crate::{
         create_category_handler, delete_category_handler, get_logs, get_minor_logs, get_storages,
         get_system_stats, get_torrent_detail, get_torrents, login_handler, logout_handler,
         pause_torrent, reannounce_torrent, recheck_torrent, remove_torrent, resume_torrent,
-        set_sequential_download, shutdown_daemon, unsubscribe_minor_logs, upload_torrent_handler,
+        set_file_priorities_handler, set_sequential_download, shutdown_daemon,
+        unsubscribe_minor_logs, upload_torrent_handler,
     },
     stats::stats_registry::StatsRegistry,
 };
@@ -75,6 +76,10 @@ pub async fn start_server(
             post(set_sequential_download),
         )
         .route(
+            "/torrent/:info_hash/files/priority",
+            post(set_file_priorities_handler),
+        )
+        .route(
             "/torrent/:info_hash/remove",
             post(remove_torrent).delete(remove_torrent),
         )
@@ -103,17 +108,19 @@ pub async fn start_server(
         .with_state(server_state);
 
     if web_ui_enabled {
-        let web_ui_path = if std::path::Path::new("hydroxy_controllers/hydroxy_rc/build/web/index.html").exists() {
-            std::path::PathBuf::from("hydroxy_controllers/hydroxy_rc/build/web")
-        } else {
-            let project_data_dir =
-                HydroxyConfig::data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-            let p = project_data_dir.join("web_ui");
-            if !p.exists() {
-                let _ = fs::create_dir_all(&p).await;
-            }
-            p
-        };
+        let web_ui_path =
+            if std::path::Path::new("hydroxy_controllers/hydroxy_rc/build/web/index.html").exists()
+            {
+                std::path::PathBuf::from("hydroxy_controllers/hydroxy_rc/build/web")
+            } else {
+                let project_data_dir =
+                    HydroxyConfig::data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+                let p = project_data_dir.join("web_ui");
+                if !p.exists() {
+                    let _ = fs::create_dir_all(&p).await;
+                }
+                p
+            };
 
         let index_file = web_ui_path.join("index.html");
         if index_file.exists() {

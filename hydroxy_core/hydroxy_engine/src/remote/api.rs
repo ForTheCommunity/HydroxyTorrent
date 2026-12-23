@@ -558,6 +558,45 @@ pub async fn set_sequential_download(
     }
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct FilePriorityUpdate {
+    pub id: usize,
+    pub priority: u8,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct FilePrioritiesPayload {
+    pub priorities: Vec<FilePriorityUpdate>,
+}
+
+pub async fn set_file_priorities_handler(
+    Path(info_hash): Path<String>,
+    State(state): State<Arc<ServerState>>,
+    Json(payload): Json<FilePrioritiesPayload>,
+) -> Result<impl IntoResponse, StatusCode> {
+    if payload.priorities.is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let updates: Vec<(usize, u8)> = payload
+        .priorities
+        .into_iter()
+        .map(|u| (u.id, hydroxy_state::limit_file_priority(u.priority)))
+        .collect();
+
+    if state
+        .torrent_controls
+        .send_command(&info_hash, TorrentCommand::SetFilePriorities(updates))
+        .await
+    {
+        Ok(Json(serde_json::json!({
+            "status": "ok",
+            "message": format!("Updated file priorities for torrent {}", info_hash)
+        })))
+    } else {
+        Err(StatusCode::NOT_FOUND)
+    }
+}
+
 #[derive(Debug, Default, serde::Deserialize)]
 pub struct RemoveTorrentPayload {
     #[serde(default)]
@@ -1060,9 +1099,13 @@ fn resolve_storage_target<'a>(
     let target = if trimmed.is_empty() {
         config.default_storage()
     } else {
-        config
-            .get_storage(trimmed)
-            .or_else(|| if trimmed == "default" { config.default_storage() } else { None })
+        config.get_storage(trimmed).or_else(|| {
+            if trimmed == "default" {
+                config.default_storage()
+            } else {
+                None
+            }
+        })
     };
 
     target.ok_or_else(|| {
@@ -1105,8 +1148,8 @@ async fn ensure_reflected_category_dirs(
     if let Some(ref temp_base) = storage.temp_directory {
         let trimmed = temp_base.trim();
         if !trimmed.is_empty() {
-            let _ = tokio::fs::create_dir_all(std::path::Path::new(trimmed).join(clean_category))
-                .await;
+            let _ =
+                tokio::fs::create_dir_all(std::path::Path::new(trimmed).join(clean_category)).await;
         }
     }
 
@@ -1132,13 +1175,13 @@ pub async fn create_category_handler(
         storage.watch_directory_max_depth
     };
 
-    let clean_category =
-        hydroxy_storage_io::sanitize_category_path(&payload.category, max_depth).map_err(|msg| {
-            (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": msg })),
-            )
-        })?;
+    let clean_category = hydroxy_storage_io::sanitize_category_path(&payload.category, max_depth)
+        .map_err(|msg| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+    })?;
 
     ensure_reflected_category_dirs(storage, &clean_category).await?;
     let _ = ensure_storages_cached(&state).await;
@@ -1179,8 +1222,8 @@ pub async fn delete_category_handler(
     let config = state.load_config()?;
     let storage = resolve_storage_target(&config, &payload.storage)?;
 
-    let clean_category =
-        hydroxy_storage_io::sanitize_category_path(&payload.category, usize::MAX).map_err(|msg| {
+    let clean_category = hydroxy_storage_io::sanitize_category_path(&payload.category, usize::MAX)
+        .map_err(|msg| {
             (
                 StatusCode::BAD_REQUEST,
                 Json(serde_json::json!({ "error": msg })),
@@ -1198,8 +1241,7 @@ pub async fn delete_category_handler(
             } else {
                 s.storage.as_str()
             };
-            st == storage.name
-                && (s.category == clean_category || s.category.starts_with(&prefix))
+            st == storage.name && (s.category == clean_category || s.category.starts_with(&prefix))
         })
         .collect();
 
@@ -1322,13 +1364,13 @@ pub async fn add_magnet_handler(
         storage.watch_directory_max_depth
     };
 
-    let clean_category =
-        hydroxy_storage_io::sanitize_category_path(&payload.category, max_depth).map_err(|msg| {
-            (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": msg })),
-            )
-        })?;
+    let clean_category = hydroxy_storage_io::sanitize_category_path(&payload.category, max_depth)
+        .map_err(|msg| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+    })?;
 
     let lines: Vec<&str> = payload
         .magnet
@@ -1388,14 +1430,16 @@ pub async fn add_magnet_handler(
                     })),
                 )
             })?;
-        tokio::fs::rename(&tmp_path, &stub_path).await.map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({
-                    "error": format!("Failed to finalize magnet file: {}", e)
-                })),
-            )
-        })?;
+        tokio::fs::rename(&tmp_path, &stub_path)
+            .await
+            .map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({
+                        "error": format!("Failed to finalize magnet file: {}", e)
+                    })),
+                )
+            })?;
 
         added_hashes.push(ih_hex);
     }
@@ -1458,13 +1502,13 @@ pub async fn upload_torrent_handler(
         storage.watch_directory_max_depth
     };
 
-    let clean_category =
-        hydroxy_storage_io::sanitize_category_path(&payload.category, max_depth).map_err(|msg| {
-            (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": msg })),
-            )
-        })?;
+    let clean_category = hydroxy_storage_io::sanitize_category_path(&payload.category, max_depth)
+        .map_err(|msg| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+    })?;
 
     use base64::Engine;
     let raw_bytes = base64::engine::general_purpose::STANDARD
@@ -1476,15 +1520,15 @@ pub async fn upload_torrent_handler(
             )
         })?;
 
-    let torrent_info =
-        hydroxy_utils::torrent_info::TorrentInfo::parse_torrent_file(raw_bytes.clone()).map_err(
-            |e| {
-                (
-                    StatusCode::BAD_REQUEST,
-                    Json(serde_json::json!({ "error": e.to_string() })),
-                )
-            },
-        )?;
+    let torrent_info = hydroxy_utils::torrent_info::TorrentInfo::parse_torrent_file(
+        raw_bytes.clone(),
+    )
+    .map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+    })?;
     torrent_info.validate_paths().map_err(|e| {
         (
             StatusCode::BAD_REQUEST,
@@ -2131,7 +2175,11 @@ mod tests {
         .expect("Expected upload_torrent_handler to succeed");
         assert_eq!(uploaded.0["name"], "archlinux.iso");
         assert_eq!(uploaded.0["category"], "Linux/ISOs");
-        assert!(base_dir.join("watch/Linux/ISOs/archlinux.torrent").is_file());
+        assert!(
+            base_dir
+                .join("watch/Linux/ISOs/archlinux.torrent")
+                .is_file()
+        );
 
         let _ = tokio::fs::remove_dir_all(&base_dir).await;
     }

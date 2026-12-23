@@ -570,8 +570,13 @@ impl WebSeedWorker {
             // Write verified piece to disk
             let write_res = {
                 let map = self.file_map.read().await;
-                PieceIO::write_piece_to_disk(&*map, piece_idx as u32, self.piece_length, &verified_buf)
-                    .await
+                PieceIO::write_piece_to_disk(
+                    &*map,
+                    piece_idx as u32,
+                    self.piece_length,
+                    &verified_buf,
+                )
+                .await
             };
             if let Err(e) = write_res {
                 self.piece_allocator.lock().await.release_piece(piece_idx);
@@ -894,11 +899,7 @@ mod tests {
                         .lines()
                         .find(|l| l.to_ascii_lowercase().starts_with("range:"))
                         .unwrap_or("");
-                    let range_spec = range_line
-                        .split('=')
-                        .nth(1)
-                        .unwrap_or("0-0")
-                        .trim();
+                    let range_spec = range_line.split('=').nth(1).unwrap_or("0-0").trim();
                     let (s_str, e_str) = range_spec.split_once('-').unwrap();
                     let start: usize = s_str.parse().unwrap();
                     let end_incl: usize = e_str.parse().unwrap();
@@ -983,6 +984,7 @@ mod tests {
             paused: 0,
             sequential: 1,
             pieces: vec![0u8],
+            file_priority: Vec::new(),
             trackers: vec![],
         }));
         let (have_tx, mut have_rx) = broadcast::channel(8);
@@ -1015,7 +1017,11 @@ mod tests {
         assert_eq!(tokio::fs::read(&out_f2).await.unwrap(), file2_data);
 
         // WebSeed cleanup guard removed peer entry upon completion, and PEX never saw it
-        assert!(stats_registry.active_peer_endpoints(&info_hash_sha1).is_empty());
+        assert!(
+            stats_registry
+                .active_peer_endpoints(&info_hash_sha1)
+                .is_empty()
+        );
         let snap = stats_registry.snapshot_torrent(&info_hash_sha1).unwrap();
         assert_eq!(snap.completed_pieces, 2);
         assert_eq!(snap.downloaded_bytes, 24);

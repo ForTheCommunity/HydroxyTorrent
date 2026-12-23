@@ -6,6 +6,8 @@ pub struct PieceAllocator {
     pub pieces: Vec<PieceStatus>,
     // rarest first strategy for healthy swarm.
     pub piece_availability: Vec<u32>,
+    // per-piece priority derived from file priorities (0 = Skip, 1 = Normal, 2 = High, 3 = Maximum)
+    pub piece_priority: Vec<u8>,
     pub sequential: bool,
 }
 
@@ -22,8 +24,59 @@ impl PieceAllocator {
         Self {
             pieces: vec![PieceStatus::Missing; total_pieces],
             piece_availability: vec![0u32; total_pieces],
+            piece_priority: vec![1u8; total_pieces],
             sequential: false,
         }
+    }
+
+    /// Computes per-piece priorities (`0..=3`) from file `(offset, size)` spans and per-file priorities.
+    /// Boundary pieces shared between files take the maximum priority of all overlapping files so
+    /// SHA-1 piece verification still succeeds when an adjacent file is skipped.
+    pub fn compute_piece_priorities(
+        file_spans: &[(u64, u64)],
+        file_priorities: &[u8],
+        piece_length: u64,
+        total_pieces: usize,
+    ) -> Vec<u8> {
+        if total_pieces == 0 || piece_length == 0 {
+            return vec![];
+        }
+        if file_spans.is_empty() {
+            return vec![1u8; total_pieces];
+        }
+        let mut priorities = vec![0u8; total_pieces];
+        for (idx, &(offset, size)) in file_spans.iter().enumerate() {
+            let prio = file_priorities.get(idx).copied().unwrap_or(1).min(3);
+            if prio == 0 || size == 0 {
+                continue;
+            }
+            let first_piece = (offset / piece_length) as usize;
+            let last_piece = ((offset.saturating_add(size) - 1) / piece_length) as usize;
+            let end = last_piece.min(total_pieces - 1);
+            if first_piece <= end {
+                for p in &mut priorities[first_piece..=end] {
+                    if prio > *p {
+                        *p = prio;
+                    }
+                }
+            }
+        }
+        priorities
+    }
+
+    pub fn set_piece_priorities(&mut self, mut priorities: Vec<u8>) {
+        priorities.resize(self.pieces.len(), 1);
+        for (i, &prio) in priorities.iter().enumerate() {
+            if prio == 0 && matches!(self.pieces[i], PieceStatus::Downloading { .. }) {
+                self.pieces[i] = PieceStatus::Missing;
+            }
+        }
+        self.piece_priority = priorities;
+    }
+
+    #[inline]
+    pub fn priority_of(&self, piece_index: usize) -> u8 {
+        self.piece_priority.get(piece_index).copied().unwrap_or(1)
     }
 
     pub fn register_bitfield(&mut self, bitfield: &[u8], total_pieces: usize) {
@@ -59,36 +112,61 @@ impl PieceAllocator {
     ) -> Option<usize> {
         let limit = total_pieces.min(self.pieces.len());
         if self.sequential {
+            // Highest priority first, then lowest piece index.
+            let mut best: Option<(usize, u8)> = None;
             for i in 0..limit {
                 if exclude_pieces.contains(&i) {
+                    continue;
+                }
+                let prio = self.priority_of(i);
+                if prio == 0 {
                     continue;
                 }
                 if matches!(self.pieces[i], PieceStatus::Missing)
                     && Self::check_piece(peer_bitfield, i)
                 {
-                    self.pieces[i] = PieceStatus::Downloading { peer_ip: *peer_ip };
-                    return Some(i);
+                    if best.is_none() || prio > best.unwrap().1 {
+                        best = Some((i, prio));
+                        if prio == 3 {
+                            break;
+                        }
+                    }
                 }
+            }
+            if let Some((idx, _)) = best {
+                self.pieces[idx] = PieceStatus::Downloading { peer_ip: *peer_ip };
+                return Some(idx);
             }
             return None;
         }
 
-        let mut best: Option<(usize, u32)> = None;
+        // Highest priority first, then rarest availability.
+        let mut best: Option<(usize, u8, u32)> = None;
 
         for i in 0..limit {
             if exclude_pieces.contains(&i) {
                 continue;
             }
+            let prio = self.priority_of(i);
+            if prio == 0 {
+                continue;
+            }
             if matches!(self.pieces[i], PieceStatus::Missing) && Self::check_piece(peer_bitfield, i)
             {
                 let availability = self.piece_availability[i];
-                if best.is_none() || availability < best.unwrap().1 {
-                    best = Some((i, availability))
+                let is_better = match best {
+                    None => true,
+                    Some((_, best_prio, best_avail)) => {
+                        prio > best_prio || (prio == best_prio && availability < best_avail)
+                    }
+                };
+                if is_better {
+                    best = Some((i, prio, availability));
                 }
             }
         }
 
-        if let Some((idx, _)) = best {
+        if let Some((idx, _, _)) = best {
             self.pieces[idx] = PieceStatus::Downloading { peer_ip: *peer_ip };
             Some(idx)
         } else {
@@ -106,6 +184,7 @@ impl PieceAllocator {
     ) -> bool {
         let limit = total_pieces.min(self.pieces.len());
         if piece_index < limit
+            && self.priority_of(piece_index) > 0
             && matches!(self.pieces[piece_index], PieceStatus::Missing)
             && Self::check_piece(peer_bitfield, piece_index)
         {
@@ -134,36 +213,59 @@ impl PieceAllocator {
                 .filter(|&i| i < limit)
                 .collect();
             sorted.sort_unstable();
+            let mut best: Option<(usize, u8)> = None;
             for i in sorted {
                 if exclude_pieces.contains(&i) {
+                    continue;
+                }
+                let prio = self.priority_of(i);
+                if prio == 0 {
                     continue;
                 }
                 if matches!(self.pieces[i], PieceStatus::Missing)
                     && Self::check_piece(peer_bitfield, i)
                 {
-                    self.pieces[i] = PieceStatus::Downloading { peer_ip: *peer_ip };
-                    return Some(i);
+                    if best.is_none() || prio > best.unwrap().1 {
+                        best = Some((i, prio));
+                        if prio == 3 {
+                            break;
+                        }
+                    }
                 }
+            }
+            if let Some((idx, _)) = best {
+                self.pieces[idx] = PieceStatus::Downloading { peer_ip: *peer_ip };
+                return Some(idx);
             }
             return None;
         }
 
-        let mut best: Option<(usize, u32)> = None;
+        let mut best: Option<(usize, u8, u32)> = None;
         for &raw_idx in allowed_pieces {
             let i = raw_idx as usize;
             if i >= limit || exclude_pieces.contains(&i) {
                 continue;
             }
+            let prio = self.priority_of(i);
+            if prio == 0 {
+                continue;
+            }
             if matches!(self.pieces[i], PieceStatus::Missing) && Self::check_piece(peer_bitfield, i)
             {
                 let availability = self.piece_availability[i];
-                if best.is_none() || availability < best.unwrap().1 {
-                    best = Some((i, availability));
+                let is_better = match best {
+                    None => true,
+                    Some((_, best_prio, best_avail)) => {
+                        prio > best_prio || (prio == best_prio && availability < best_avail)
+                    }
+                };
+                if is_better {
+                    best = Some((i, prio, availability));
                 }
             }
         }
 
-        if let Some((idx, _)) = best {
+        if let Some((idx, _, _)) = best {
             self.pieces[idx] = PieceStatus::Downloading { peer_ip: *peer_ip };
             Some(idx)
         } else {
@@ -204,13 +306,16 @@ impl PieceAllocator {
     pub fn has_incomplete_pieces(&self) -> bool {
         self.pieces
             .iter()
-            .any(|p| !matches!(p, PieceStatus::Complete))
+            .enumerate()
+            .any(|(i, p)| self.priority_of(i) > 0 && !matches!(p, PieceStatus::Complete))
     }
 
     pub fn peer_has_incomplete_piece(&self, peer_bitfield: &[u8], total_pieces: usize) -> bool {
         let limit = total_pieces.min(self.pieces.len());
         (0..limit).any(|i| {
-            !matches!(self.pieces[i], PieceStatus::Complete) && Self::check_piece(peer_bitfield, i)
+            self.priority_of(i) > 0
+                && !matches!(self.pieces[i], PieceStatus::Complete)
+                && Self::check_piece(peer_bitfield, i)
         })
     }
 
@@ -233,7 +338,22 @@ impl PieceAllocator {
     pub fn all_complete(&self) -> bool {
         self.pieces
             .iter()
-            .all(|p_s| matches!(p_s, PieceStatus::Complete))
+            .enumerate()
+            .all(|(i, p_s)| self.priority_of(i) == 0 || matches!(p_s, PieceStatus::Complete))
+    }
+
+    pub fn wanted_pieces_count(&self) -> usize {
+        (0..self.pieces.len())
+            .filter(|&i| self.priority_of(i) > 0)
+            .count()
+    }
+
+    pub fn completed_wanted_pieces_count(&self) -> usize {
+        self.pieces
+            .iter()
+            .enumerate()
+            .filter(|&(i, p_s)| self.priority_of(i) > 0 && matches!(p_s, PieceStatus::Complete))
+            .count()
     }
 
     pub fn to_bitfield(&self, total_pieces: usize) -> Vec<u8> {
@@ -316,6 +436,7 @@ impl PieceAllocator {
         Self {
             pieces,
             piece_availability: vec![0u32; total_pieces],
+            piece_priority: vec![1u8; total_pieces],
             sequential: false,
         }
     }
@@ -474,5 +595,44 @@ mod tests {
             alloc.allocate_from_allowed(&full_6, &ip, 6, &allowed, &excluded),
             Some(2)
         );
+    }
+
+    #[test]
+    fn test_piece_priority_skip_boundary_and_completion() {
+        // 3 files across 4 pieces of 100 bytes each:
+        // File 0: [0..150)   -> pieces 0, 1 (priority 0 = Skip)
+        // File 1: [150..250) -> pieces 1, 2 (priority 3 = Max)
+        // File 2: [250..400) -> pieces 2, 3 (priority 1 = Normal)
+        let spans = vec![(0u64, 150u64), (150, 100), (250, 150)];
+        let file_prios = vec![0u8, 3, 1];
+        let piece_prios = PieceAllocator::compute_piece_priorities(&spans, &file_prios, 100, 4);
+        // Piece 0 only in skipped file -> 0
+        // Piece 1 boundary between Skip(0) and Max(3) -> 3
+        // Piece 2 boundary between Max(3) and Normal(1) -> 3
+        // Piece 3 only in Normal(1) -> 1
+        assert_eq!(piece_prios, vec![0, 3, 3, 1]);
+
+        let mut alloc = PieceAllocator::new(4);
+        alloc.piece_availability = vec![1, 10, 5, 1];
+        alloc.set_piece_priorities(piece_prios);
+
+        let full_4 = PieceAllocator::build_full_bitfield(4);
+        let ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
+
+        // Rarest-first among highest priority (3): piece 2 (avail 5) before piece 1 (avail 10),
+        // even though piece 3 has avail 1 (priority 1) and piece 0 has avail 1 (priority 0).
+        assert_eq!(alloc.allocate_piece(&full_4, &ip, 4), Some(2));
+        alloc.mark_complete(2);
+        assert_eq!(alloc.allocate_piece(&full_4, &ip, 4), Some(1));
+        alloc.mark_complete(1);
+        assert_eq!(alloc.allocate_piece(&full_4, &ip, 4), Some(3));
+        alloc.mark_complete(3);
+
+        // Piece 0 is skipped -> nothing left to allocate and torrent is complete!
+        assert_eq!(alloc.allocate_piece(&full_4, &ip, 4), None);
+        assert!(!alloc.has_incomplete_pieces());
+        assert!(alloc.all_complete());
+        assert_eq!(alloc.wanted_pieces_count(), 3);
+        assert_eq!(alloc.completed_wanted_pieces_count(), 3);
     }
 }
