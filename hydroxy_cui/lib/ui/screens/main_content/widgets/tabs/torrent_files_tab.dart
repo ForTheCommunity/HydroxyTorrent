@@ -31,15 +31,27 @@ class FileTreeNode {
 
   double get progress {
     if (!isDirectory && file != null) {
+      if (file!.priority.toLowerCase() == 'skip') return 0.0;
       return file!.progress;
     }
-    final size = totalSize;
-    if (size <= 0) return 0.0;
-    final downloaded = children.fold<double>(
-      0.0,
-      (sum, child) => sum + (child.totalSize * child.progress),
-    );
-    return (downloaded / size).clamp(0.0, 1.0);
+    if (isSkipped) return 0.0;
+    int wantedSize = 0;
+    double downloaded = 0.0;
+    for (final child in children) {
+      if (child.isSkipped) continue;
+      final childWanted = child.wantedSize;
+      wantedSize += childWanted;
+      downloaded += childWanted * child.progress;
+    }
+    if (wantedSize <= 0) return 0.0;
+    return (downloaded / wantedSize).clamp(0.0, 1.0);
+  }
+
+  int get wantedSize {
+    if (!isDirectory && file != null) {
+      return file!.priority.toLowerCase() == 'skip' ? 0 : file!.size;
+    }
+    return children.fold<int>(0, (sum, child) => sum + child.wantedSize);
   }
 
   String get priority {
@@ -51,6 +63,37 @@ class FileTreeNode {
     final allSame = children.every((child) => child.priority == firstPriority);
     return allSame ? firstPriority : 'Mixed';
   }
+
+  List<int> get fileIds {
+    if (!isDirectory && file != null) {
+      return [file!.id];
+    }
+    return [for (final child in children) ...child.fileIds];
+  }
+
+  /// Returns `true` if all files under this node are enabled, `false` if all
+  /// are skipped, and `null` if mixed (indeterminate folder checkbox).
+  bool? get selectionState {
+    if (!isDirectory && file != null) {
+      return file!.priority.toLowerCase() != 'skip';
+    }
+    if (children.isEmpty) return true;
+    bool hasEnabled = false;
+    bool hasSkipped = false;
+    for (final child in children) {
+      final s = child.selectionState;
+      if (s == null) return null;
+      if (s) {
+        hasEnabled = true;
+      } else {
+        hasSkipped = true;
+      }
+      if (hasEnabled && hasSkipped) return null;
+    }
+    return hasEnabled;
+  }
+
+  bool get isSkipped => selectionState == false;
 }
 
 class _VisibleTreeItem {
@@ -84,6 +127,146 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
   List<TorrentFileItem>? _files;
   bool _isLoading = true;
   String? _error;
+
+  static const List<(int, String)> _priorityOptions = [
+    (0, 'Skip'),
+    (1, 'Normal'),
+    (2, 'High'),
+    (3, 'Maximum'),
+  ];
+
+  static String _priorityLabelFor(int level) {
+    switch (level) {
+      case 0:
+        return 'Skip';
+      case 2:
+        return 'High';
+      case 3:
+        return 'Maximum';
+      default:
+        return 'Normal';
+    }
+  }
+
+  Color _priorityColor(BuildContext context, String label) {
+    final colors = context.appColors;
+    switch (label.toLowerCase()) {
+      case 'skip':
+        return colors.accentRedColor;
+      case 'high':
+        return colors.accentAmberColor;
+      case 'maximum':
+        return colors.accentGreenColor;
+      case 'mixed':
+        return colors.accentPurpleColor;
+      default:
+        return colors.tableSecondaryTextColor;
+    }
+  }
+
+  Future<void> _applyPriority(FileTreeNode node, int level) async {
+    final ids = node.fileIds;
+    if (ids.isEmpty) return;
+
+    final newLabel = _priorityLabelFor(level);
+    final idSet = ids.toSet();
+
+    // Optimistic UI update
+    if (_files != null) {
+      setState(() {
+        _files = _files!.map((f) {
+          if (!idSet.contains(f.id)) return f;
+          return TorrentFileItem(
+            id: f.id,
+            name: f.name,
+            path: f.path,
+            size: f.size,
+            progress: f.progress,
+            priority: newLabel,
+          );
+        }).toList();
+      });
+    }
+
+    final map = {for (final id in ids) id: level};
+    await context.read<HydroxyBackend>().setFilePriorities(
+          infoHash: widget.infoHash,
+          priorities: map,
+        );
+    if (mounted) {
+      _fetchFiles(isPolling: true);
+    }
+  }
+
+  void _toggleSelection(FileTreeNode node) {
+    // If all skipped -> enable (Normal = 1); otherwise -> Skip (0)
+    final nextLevel = node.selectionState == false ? 1 : 0;
+    _applyPriority(node, nextLevel);
+  }
+
+  Widget _buildPrioritySelector(BuildContext context, FileTreeNode node) {
+    final colors = context.appColors;
+    final prioColor = _priorityColor(context, node.priority);
+    return PopupMenuButton<int>(
+      tooltip: 'Change priority',
+      color: colors.popupMenuBackgroundColor,
+      padding: EdgeInsets.zero,
+      onSelected: (level) => _applyPriority(node, level),
+      itemBuilder: (ctx) => _priorityOptions.map((opt) {
+        final (level, label) = opt;
+        final isSelected = node.priority.toLowerCase() == label.toLowerCase();
+        final optColor = _priorityColor(ctx, label);
+        return PopupMenuItem<int>(
+          value: level,
+          height: 32,
+          child: Row(
+            children: [
+              Icon(
+                isSelected ? Icons.check_rounded : Icons.circle_outlined,
+                size: 13,
+                color: isSelected ? optColor : colors.tableSecondaryTextColor,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                label == 'Skip' ? 'Do Not Download (Skip)' : label,
+                style: TextStyle(
+                  color: optColor,
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                ),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: colors.dataCardBackgroundColor,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(
+            color: prioColor.withValues(alpha: 0.45),
+            width: 0.7,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              node.priority,
+              style: TextStyle(
+                color: prioColor,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.arrow_drop_down, size: 13, color: prioColor),
+          ],
+        ),
+      ),
+    );
+  }
 
   final TextEditingController _searchController = TextEditingController();
   String _searchFilter = '';
@@ -702,6 +885,20 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     SizedBox(width: depth * 18.0),
+                                    SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: Checkbox(
+                                        tristate: true,
+                                        value: node.selectionState,
+                                        materialTapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        visualDensity: VisualDensity.compact,
+                                        activeColor: colors.accentBlueColor,
+                                        onChanged: (_) => _toggleSelection(node),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
                                     if (isDirectory) ...[
                                       Icon(
                                         isExpanded
@@ -716,7 +913,9 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
                                             ? Icons.folder_open
                                             : Icons.folder,
                                         size: 16,
-                                        color: colors.accentAmberColor,
+                                        color: node.isSkipped
+                                            ? colors.tableSecondaryTextColor
+                                            : colors.accentAmberColor,
                                       ),
                                     ] else ...[
                                       const SizedBox(width: 20),
@@ -729,14 +928,22 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
                                     const SizedBox(width: 8),
                                     Text(
                                       node.name,
-                                      style: isDirectory
-                                          ? TextStyle(
-                                              color:
-                                                  colors.tablePrimaryTextColor,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.bold,
-                                            )
-                                          : fileNameStyle,
+                                      style: (isDirectory
+                                              ? TextStyle(
+                                                  color: colors
+                                                      .tablePrimaryTextColor,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                )
+                                              : fileNameStyle)
+                                          .copyWith(
+                                        color: node.isSkipped
+                                            ? colors.tableSecondaryTextColor
+                                            : null,
+                                        decoration: node.isSkipped
+                                            ? TextDecoration.lineThrough
+                                            : null,
+                                      ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ],
@@ -756,30 +963,7 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
                             DataCell(_buildProgressBar(context, node.progress)),
 
                             // Priority
-                            DataCell(
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.dataCardBackgroundColor,
-                                  borderRadius: BorderRadius.circular(3),
-                                  border: Border.all(
-                                    color: colors.dataCardBorderColor,
-                                    width: 0.5,
-                                  ),
-                                ),
-                                child: Text(
-                                  node.priority,
-                                  style: TextStyle(
-                                    color: colors.tableSecondaryTextColor,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                            ),
+                            DataCell(_buildPrioritySelector(context, node)),
                           ],
                         );
                       }).toList(),
@@ -944,6 +1128,19 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    SizedBox(
+                      width: 24,
+                      height: 34,
+                      child: Checkbox(
+                        tristate: true,
+                        value: node.selectionState,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                        activeColor: colors.accentBlueColor,
+                        onChanged: (_) => _toggleSelection(node),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
                     Container(
                       width: 34,
                       height: 34,
@@ -989,11 +1186,16 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: colors.tablePrimaryTextColor,
+                                    color: node.isSkipped
+                                        ? colors.tableSecondaryTextColor
+                                        : colors.tablePrimaryTextColor,
                                     fontSize: 12,
                                     fontWeight: isDirectory
                                         ? FontWeight.bold
                                         : FontWeight.w500,
+                                    decoration: node.isSkipped
+                                        ? TextDecoration.lineThrough
+                                        : null,
                                   ),
                                 ),
                               ),
@@ -1057,28 +1259,7 @@ class _TorrentFilesTabState extends State<TorrentFilesTab> {
                                 ),
                               ],
                               const Spacer(),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.scaffoldBackgroundColor,
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(
-                                    color: colors.dataCardBorderColor,
-                                    width: 0.5,
-                                  ),
-                                ),
-                                child: Text(
-                                  node.priority,
-                                  style: TextStyle(
-                                    color: colors.tableSecondaryTextColor,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
+                              _buildPrioritySelector(context, node),
                             ],
                           ),
                         ],

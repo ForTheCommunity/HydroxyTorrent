@@ -100,11 +100,27 @@ class HttpDaemonBackend extends HydroxyBackend {
       _setSequentialDownloadHttp(infoHash: infoHash, sequential: sequential);
 
   @override
+  Future<bool> setFilePriorities({
+    required String infoHash,
+    required Map<int, int> priorities,
+  }) =>
+      _setFilePrioritiesHttp(infoHash: infoHash, priorities: priorities);
+
+  @override
   Future<bool> removeTorrent({
     required String infoHash,
     bool deleteFiles = false,
   }) =>
       _removeTorrentHttp(infoHash: infoHash, deleteFiles: deleteFiles);
+
+  @override
+  Future<({Uint8List? bytes, String? error})> fetchMagnetMetadata({
+    required String magnetUri,
+    int timeoutSecs = 30,
+  }) => _fetchMagnetMetadataHttp(
+    magnetUri: magnetUri,
+    timeoutSecs: timeoutSecs,
+  );
 
   @override
   Future<String?> addMagnet({
@@ -127,6 +143,7 @@ class HttpDaemonBackend extends HydroxyBackend {
     String storage = 'default',
     String category = 'Uncategorized',
     bool sequential = false,
+    List<int>? filePriorities,
   }) =>
       _uploadTorrentHttp(
         fileName: fileName,
@@ -134,6 +151,7 @@ class HttpDaemonBackend extends HydroxyBackend {
         storage: storage,
         category: category,
         sequential: sequential,
+        filePriorities: filePriorities,
       );
 
   @override
@@ -624,6 +642,28 @@ Future<bool> _setSequentialDownloadHttp({
   }
 }
 
+Future<bool> _setFilePrioritiesHttp({
+  required String infoHash,
+  required Map<int, int> priorities,
+}) async {
+  if (priorities.isEmpty) return true;
+  final client = ApiClient.instance;
+  try {
+    final response = await client.dio.post(
+      '${client.baseUrl}/api/torrent/$infoHash/files/priority',
+      data: {
+        'priorities': priorities.entries
+            .map((e) => {'id': e.key, 'priority': e.value})
+            .toList(),
+      },
+      options: Options(headers: {'Content-Type': 'application/json'}),
+    );
+    return response.statusCode == 200;
+  } catch (_) {
+    return false;
+  }
+}
+
 Future<bool> _removeTorrentHttp({
   required String infoHash,
   bool deleteFiles = false,
@@ -663,6 +703,43 @@ String? _extractApiError(Response<dynamic> response, String fallback) {
   return '$fallback (HTTP $status)';
 }
 
+Future<({Uint8List? bytes, String? error})> _fetchMagnetMetadataHttp({
+  required String magnetUri,
+  int timeoutSecs = 30,
+}) async {
+  final client = ApiClient.instance;
+  try {
+    final response = await client.dio.post(
+      '${client.baseUrl}/api/torrents/magnet/metadata',
+      data: {
+        'magnet_uri': magnetUri,
+        'timeout_secs': timeoutSecs,
+      },
+      options: Options(
+        headers: {'Content-Type': 'application/json'},
+        sendTimeout: const Duration(seconds: 15),
+        receiveTimeout: Duration(seconds: timeoutSecs + 10),
+        validateStatus: (status) => status != null && status < 500,
+      ),
+    );
+    final err = _extractApiError(
+      response,
+      'Failed to fetch magnet metadata',
+    );
+    if (err != null) return (bytes: null, error: err);
+    final data = response.data;
+    if (data is Map && data['torrent_base64'] is String) {
+      final b64 = (data['torrent_base64'] as String).trim();
+      if (b64.isNotEmpty) {
+        return (bytes: base64Decode(b64), error: null);
+      }
+    }
+    return (bytes: null, error: 'Daemon returned empty metadata.');
+  } catch (e) {
+    return (bytes: null, error: formatConnectionError(e));
+  }
+}
+
 Future<String?> _addMagnetHttp({
   required String magnetUri,
   required String storage,
@@ -696,6 +773,7 @@ Future<String?> _uploadTorrentHttp({
   required String storage,
   required String category,
   bool sequential = false,
+  List<int>? filePriorities,
 }) async {
   final client = ApiClient.instance;
   try {
@@ -707,6 +785,7 @@ Future<String?> _uploadTorrentHttp({
         'storage': storage,
         'category': category,
         'sequential': sequential,
+        'file_priorities': ?filePriorities,
       },
       options: Options(
         headers: {'Content-Type': 'application/json'},

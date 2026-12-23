@@ -86,6 +86,13 @@ abstract class HydroxyBackend {
     required bool sequential,
   });
 
+  /// Updates per-file download priorities (`0 = Skip`, `1 = Normal`, `2 = High`, `3 = Maximum`).
+  Future<bool> setFilePriorities({
+    required String infoHash,
+    required Map<int, int> priorities,
+  }) async =>
+      false;
+
   Future<bool> removeTorrent({
     required String infoHash,
     bool deleteFiles = false,
@@ -98,6 +105,7 @@ abstract class HydroxyBackend {
     String storage = 'default',
     String category = 'Uncategorized',
     bool sequential = false,
+    List<int>? filePriorities,
   }) async {
     return 'Adding torrents is not supported by this backend.';
   }
@@ -110,6 +118,18 @@ abstract class HydroxyBackend {
     bool sequential = false,
   }) async {
     return 'Adding torrents is not supported by this backend.';
+  }
+
+  /// Fetches BEP 0009 metadata for a single Magnet URI without starting piece downloads,
+  /// returning synthesized `.torrent` bytes or an error message.
+  Future<({Uint8List? bytes, String? error})> fetchMagnetMetadata({
+    required String magnetUri,
+    int timeoutSecs = 30,
+  }) async {
+    return (
+      bytes: null,
+      error: 'Fetching magnet metadata is not supported by this backend.',
+    );
   }
 
   /// Adds one or more Magnet URIs (BEP 0009) into the specified storage & category.

@@ -413,6 +413,25 @@ class RustEngineBackend extends HydroxyBackend {
   }) => rust_api.setSequentialCmd(infoHash: infoHash, sequential: sequential);
 
   @override
+  Future<bool> setFilePriorities({
+    required String infoHash,
+    required Map<int, int> priorities,
+  }) async {
+    if (priorities.isEmpty) return true;
+    final ids = <int>[];
+    final levels = <int>[];
+    priorities.forEach((id, level) {
+      ids.add(id);
+      levels.add(level);
+    });
+    return rust_api.setFilePrioritiesCmd(
+      infoHash: infoHash,
+      fileIds: ids,
+      priorities: levels,
+    );
+  }
+
+  @override
   Future<bool> removeTorrent({
     required String infoHash,
     bool deleteFiles = false,
@@ -425,6 +444,7 @@ class RustEngineBackend extends HydroxyBackend {
     String storage = 'default',
     String category = 'Uncategorized',
     bool sequential = false,
+    List<int>? filePriorities,
   }) async {
     try {
       await rust_api.addTorrentBytesCmd(
@@ -432,6 +452,10 @@ class RustEngineBackend extends HydroxyBackend {
         bytes: bytes,
         storage: storage,
         category: category,
+        sequential: sequential,
+        filePriorities: filePriorities != null
+            ? Uint8List.fromList(filePriorities)
+            : null,
       );
       return null;
     } catch (e, st) {
@@ -461,6 +485,23 @@ class RustEngineBackend extends HydroxyBackend {
         '[HydroxideStorage] addTorrentFile ERROR (path="$filePath"): $e\n$st',
       );
       return e.toString();
+    }
+  }
+
+  @override
+  Future<({Uint8List? bytes, String? error})> fetchMagnetMetadata({
+    required String magnetUri,
+    int timeoutSecs = 30,
+  }) async {
+    try {
+      final raw = await rust_api.fetchMagnetMetadataCmd(
+        magnetUri: magnetUri,
+        timeoutSecs: timeoutSecs,
+      );
+      return (bytes: Uint8List.fromList(raw), error: null);
+    } catch (e, st) {
+      debugPrint('[HydroxideStorage] fetchMagnetMetadata ERROR: $e\n$st');
+      return (bytes: null, error: e.toString());
     }
   }
 
