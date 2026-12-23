@@ -1184,6 +1184,11 @@ impl TorrentTask {
             let init_hash_sha1 = info_hash_sha1.clone();
             let init_peer_tx = new_peer_tx.clone();
             let port = self.listen_port;
+            let initial_event = if all_done && completed_pieces < total_pieces {
+                Some(TrackerEvents::Paused)
+            } else {
+                Some(TrackerEvents::Started)
+            };
             tokio::spawn(async move {
                 Self::announce_to_trackers_stream(
                     &init_trackers,
@@ -1193,7 +1198,7 @@ impl TorrentTask {
                     initial_downloaded,
                     initial_uploaded_bytes,
                     initial_remaining,
-                    Some(TrackerEvents::Started),
+                    initial_event,
                     Some((&init_stats, &init_hash_sha1)),
                     &init_peer_tx,
                 )
@@ -2971,6 +2976,9 @@ impl TorrentTask {
                 is_private,
                 remote_ut_pex_id: None,
                 remote_ut_metadata_id: None,
+                remote_upload_only_id: None,
+                peer_upload_only: false,
+                sent_upload_only: false,
                 served_metadata_requests: 0,
                 connected_peers: connected_peers_clone,
                 connected_peer_ids: connected_peer_ids_clone,
@@ -3101,6 +3109,9 @@ impl TorrentTask {
                 is_private,
                 remote_ut_pex_id: None,
                 remote_ut_metadata_id: None,
+                remote_upload_only_id: None,
+                peer_upload_only: false,
+                sent_upload_only: false,
                 served_metadata_requests: 0,
                 connected_peers: connected_peers_clone,
                 connected_peer_ids: connected_peer_ids_clone,

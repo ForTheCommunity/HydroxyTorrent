@@ -93,6 +93,7 @@ pub async fn announce(tracker: &Tracker) -> Result<TrackerResponse, TrackerError
             TrackerEvents::Started => "started",
             TrackerEvents::Completed => "completed",
             TrackerEvents::Stopped => "stopped",
+            TrackerEvents::Paused => "paused",
         };
         url.push_str("&event=");
         url.push_str(event_str);

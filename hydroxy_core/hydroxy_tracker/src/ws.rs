@@ -248,6 +248,7 @@ pub async fn announce(tracker: &Tracker) -> Result<TrackerResponse, TrackerError
             TrackerEvents::Started => "started",
             TrackerEvents::Completed => "completed",
             TrackerEvents::Stopped => "stopped",
+            TrackerEvents::Paused => "paused",
         };
         announce_json["event"] = serde_json::Value::String(ev_str.to_string());
     }

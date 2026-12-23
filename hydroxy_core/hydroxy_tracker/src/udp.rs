@@ -106,7 +106,7 @@ async fn announce_to_addr(
         Some(TrackerEvents::Completed) => 1i32,
         Some(TrackerEvents::Started) => 2i32,
         Some(TrackerEvents::Stopped) => 3i32,
-        None => 0i32,
+        Some(TrackerEvents::Paused) | None => 0i32,
     };
     announce_req[80..84].copy_from_slice(&event.to_be_bytes());
     // num_want: -1 = default

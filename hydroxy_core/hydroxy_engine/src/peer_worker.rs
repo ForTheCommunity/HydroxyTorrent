@@ -131,6 +131,9 @@ pub struct PeerWorker {
     pub is_private: bool,
     pub remote_ut_pex_id: Option<u8>,
     pub remote_ut_metadata_id: Option<u8>,
+    pub remote_upload_only_id: Option<u8>,
+    pub peer_upload_only: bool,
+    pub sent_upload_only: bool,
     pub served_metadata_requests: usize,
     pub connected_peers: Arc<Mutex<HashSet<(IpAddr, u16)>>>,
     pub connected_peer_ids: Arc<Mutex<HashSet<[u8; 20]>>>,
@@ -302,13 +305,16 @@ impl PeerWorker {
             Vec::new()
         };
         self.am_allowed_fast = fast_list.iter().copied().collect();
-        let sent_have_all = supports_fast && self.total_pieces > 0 && !has_incomplete;
+        let is_upload_only = !has_incomplete;
+        let sent_have_all =
+            supports_fast && self.total_pieces > 0 && completed_count == self.total_pieces;
+        self.sent_upload_only = is_upload_only;
 
         tokio::time::timeout(Duration::from_secs(10), async {
             // If remote peer supports BEP 10 Extension Protocol and torrent is not private, send Extended Handshake
             if supports_extensions && !is_private {
                 let ext_handshake_payload =
-                    pex::build_extended_handshake_with_metadata(metadata_size);
+                    pex::build_extended_handshake_full(metadata_size, is_upload_only);
                 PeerMessage::Extended {
                     id: pex::EXTENSION_HANDSHAKE_ID,
                     payload: ext_handshake_payload,
@@ -567,6 +573,30 @@ impl PeerWorker {
                     self.send_pex_update(remote_id, out_tx, info_hash_sha1)
                         .await;
                 }
+            }
+
+            // BEP 0021: Propagate upload_only transitions (e.g. partial seed finished
+            // or user un-skipped a file) and drop redundant seed-to-seed connections.
+            let am_upload_only = self.piece_allocator.lock().await.all_complete();
+            if am_upload_only != self.sent_upload_only {
+                self.sent_upload_only = am_upload_only;
+                if !self.is_private {
+                    if let Some(remote_id) = self.remote_upload_only_id {
+                        let _ = out_tx
+                            .send(PeerMessage::Extended {
+                                id: remote_id,
+                                payload: pex::build_upload_only_message(am_upload_only),
+                            })
+                            .await;
+                    }
+                }
+            }
+            if am_upload_only && self.peer_upload_only {
+                info!(
+                    "BEP 0021: Closing redundant upload-only <-> upload-only connection with {}:{}",
+                    self.ip_addr, self.port
+                );
+                return Ok(());
             }
         }
     }
@@ -1264,6 +1294,12 @@ impl PeerWorker {
                     if let Some(mid) = remote_meta_id {
                         self.remote_ut_metadata_id = Some(mid);
                     }
+                    if let Some(uo_id) = pex::parse_remote_upload_only_id(&payload) {
+                        self.remote_upload_only_id = Some(uo_id);
+                    }
+                    if let Some(uo_flag) = pex::parse_remote_upload_only_flag(&payload) {
+                        self.peer_upload_only = uo_flag;
+                    }
                     if let Some(remote_id) = pex::parse_remote_ut_pex_id(&payload) {
                         info!(
                             "PEX: Negotiated ut_pex with {}:{} (remote extended ID: {})",
@@ -1313,6 +1349,12 @@ impl PeerWorker {
                                 })
                                 .await;
                         }
+                    }
+                } else if id == pex::UPLOAD_ONLY_EXT_ID
+                    || Some(id) == self.remote_upload_only_id
+                {
+                    if let Some(flag) = pex::parse_upload_only_message(&payload) {
+                        self.peer_upload_only = flag;
                     }
                 } else if Some(id) == self.remote_ut_pex_id || id == pex::UT_PEX_EXT_ID {
                     let discovered_peers = pex::parse_pex_added_peers(&payload);
@@ -1620,6 +1662,9 @@ mod tests {
             is_private: false,
             remote_ut_pex_id: None,
             remote_ut_metadata_id: None,
+            remote_upload_only_id: None,
+            peer_upload_only: false,
+            sent_upload_only: false,
             served_metadata_requests: 0,
             connected_peers: Arc::new(Mutex::new(HashSet::new())),
             connected_peer_ids: Arc::new(Mutex::new(HashSet::new())),

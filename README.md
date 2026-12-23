@@ -83,6 +83,7 @@ Fast, keyboard-driven terminal interface for controlling a Hydroxy Daemon locall
 | **[BEP 0015](https://www.bittorrent.org/beps/bep_0015.html)** | UDP Tracker Protocol |
 | **[BEP 0019](https://www.bittorrent.org/beps/bep_0019.html)** | WebSeed - HTTP/FTP Seeding (GetRight-style) |
 | **[BEP 0020](https://www.bittorrent.org/beps/bep_0020.html)** | Peer ID Conventions |
+| **[BEP 0021](https://www.bittorrent.org/beps/bep_0021.html)** | Extension for partial seeds |
 | **[BEP 0023](https://www.bittorrent.org/beps/bep_0023.html)** | Compact Peer List Format |
 | **[BEP 0027](https://www.bittorrent.org/beps/bep_0027.html)** | Private Torrents |
 | **[BEP 0032](https://www.bittorrent.org/beps/bep_0032.html)** | IPv6 Extension for DHT |

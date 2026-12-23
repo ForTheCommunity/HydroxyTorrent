@@ -401,6 +401,8 @@ pub enum TrackerEvents {
     Started,
     Completed,
     Stopped,
+    /// BEP 0021: Partial seed announce event (`event=paused`).
+    Paused,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
