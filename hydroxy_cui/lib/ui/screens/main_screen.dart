@@ -704,25 +704,129 @@ class _MainScreenState extends State<MainScreen> {
           ),
           if (backend.supportsLogout) ...[
             const SizedBox(width: 6),
+            _buildPowerMenu(context),
+          ] else ...[
+            const SizedBox(width: 6),
             _buildToolbarButton(
-              icon: Icons.logout,
-              label: 'Logout',
-              tooltip: 'Log out of session',
-              textColor: colors.titleBarTextColor,
-              iconColor: colors.titleBarIconColor,
-              onTap: () => _showLogoutDialog(context),
+              icon: Icons.power_settings_new,
+              label: backend.shutdownLabel,
+              tooltip: backend.shutdownDialogTitle,
+              textColor: colors.accentRedColor,
+              iconColor: colors.accentRedColor,
+              onTap: () => _showShutdownDialog(context),
             ),
           ],
-          const SizedBox(width: 6),
-          _buildToolbarButton(
-            icon: Icons.power_settings_new,
-            label: backend.shutdownLabel,
-            tooltip: backend.shutdownDialogTitle,
-            textColor: colors.accentRedColor,
-            iconColor: colors.accentRedColor,
-            onTap: () => _showShutdownDialog(context),
-          ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildPowerMenu(BuildContext context) {
+    final colors = context.appColors;
+    final backend = context.read<HydroxyBackend>();
+    return PopupMenuButton<String>(
+      tooltip: 'Session & Power',
+      color: colors.popupMenuBackgroundColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(6),
+        side: BorderSide(color: colors.popupMenuBorderColor),
+      ),
+      onSelected: (value) async {
+        switch (value) {
+          case 'switch':
+            await backend.switchAccount();
+            if (context.mounted) {
+              widget.onLoggedOut?.call();
+            }
+            break;
+          case 'logout':
+            _showLogoutDialog(context);
+            break;
+          case 'shutdown':
+            _showShutdownDialog(context);
+            break;
+        }
+      },
+      itemBuilder: (context) => [
+        if (backend.supportsSwitchAccount)
+          PopupMenuItem<String>(
+            value: 'switch',
+            height: 36,
+            child: Row(
+              children: [
+                Icon(
+                  Icons.switch_account_outlined,
+                  size: 16,
+                  color: colors.accentBlueColor,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'Switch Account',
+                  style: TextStyle(
+                    color: colors.tablePrimaryTextColor,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        PopupMenuItem<String>(
+          value: 'logout',
+          height: 36,
+          child: Row(
+            children: [
+              Icon(
+                Icons.logout_rounded,
+                size: 16,
+                color: colors.accentAmberColor,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                'Logout',
+                style: TextStyle(
+                  color: colors.tablePrimaryTextColor,
+                  fontSize: 12.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(height: 8),
+        PopupMenuItem<String>(
+          value: 'shutdown',
+          height: 36,
+          child: Row(
+            children: [
+              Icon(
+                Icons.power_settings_new_rounded,
+                size: 16,
+                color: colors.accentRedColor,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                backend.shutdownDialogTitle,
+                style: TextStyle(
+                  color: colors.accentRedColor,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(4),
+          color: colors.dataCardBackgroundColor,
+          border: Border.all(color: colors.dividerColor),
+        ),
+        child: Icon(
+          Icons.power_settings_new_rounded,
+          size: 15,
+          color: colors.accentRedColor,
+        ),
       ),
     );
   }

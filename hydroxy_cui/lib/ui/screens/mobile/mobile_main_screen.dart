@@ -479,6 +479,14 @@ class _MobileMainScreenState extends State<MobileMainScreen> {
     }
   }
 
+  Future<void> _handleSwitchAccount() async {
+    final backend = context.read<HydroxyBackend>();
+    await backend.switchAccount();
+    if (mounted) {
+      widget.onLoggedOut?.call();
+    }
+  }
+
   void _showLogoutDialog() {
     final colors = context.appColors;
     final backend = context.read<HydroxyBackend>();
@@ -632,6 +640,7 @@ class _MobileMainScreenState extends State<MobileMainScreen> {
           });
         },
         onShowLogs: () => LogViewerDialog.show(context),
+        onSwitchAccount: _handleSwitchAccount,
         onLogout: _showLogoutDialog,
         onShutdown: _showShutdownDialog,
       ),

@@ -18,10 +18,16 @@ class InitialScreen extends StatefulWidget {
 class _InitialScreenState extends State<InitialScreen> {
   final _formKey = GlobalKey<FormState>();
 
+  final _labelController = TextEditingController();
   final _ipController = TextEditingController(text: 'http://127.0.0.1:10000');
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _passwordFocusNode = FocusNode();
 
+  List<SavedAccount> _savedAccounts = [];
+  bool _showManualForm = false;
+  SavedAccount? _reauthAccount;
+  String? _connectingAccountId;
   bool _obscurePassword = true;
   bool _isLoading = false;
   bool _isCheckingSession = true;
@@ -30,20 +36,23 @@ class _InitialScreenState extends State<InitialScreen> {
   @override
   void initState() {
     super.initState();
-    _isCheckingSession = widget.statusMessage == null && !kIsWasm && !kIsWeb;
+    _isCheckingSession = !kIsWasm && !kIsWeb;
     if (_isCheckingSession) {
-      _checkExistingSession();
+      _initAccountsAndSession();
     }
   }
 
-  Future<void> _checkExistingSession() async {
+  Future<void> _initAccountsAndSession() async {
     try {
-      final session = await SessionStorage.loadSession();
-      if (session != null && session.authToken.isNotEmpty) {
+      final store = await SessionStorage.loadAccounts();
+      _savedAccounts = store.accounts;
+
+      final active = store.activeAccount;
+      if (widget.statusMessage == null && active != null && active.hasToken) {
         ApiClient.instance.restoreSession(
-          serverHostUrl: session.serverHostUrl,
-          authToken: session.authToken,
-          username: session.username,
+          serverHostUrl: active.serverHostUrl,
+          authToken: active.authToken,
+          username: active.username,
         );
 
         final isValid = await ApiClient.instance.checkAuthStatus();
@@ -52,13 +61,23 @@ class _InitialScreenState extends State<InitialScreen> {
           Navigator.pushReplacementNamed(context, RoutesName.mainScreen);
           return;
         } else {
-          // Token expired or invalid
-          await SessionStorage.clearSession();
-          _ipController.text = session.serverHostUrl;
-          _usernameController.text = session.username;
+          final updated = await SessionStorage.clearAccountToken(
+            active.id,
+            clearActive: true,
+          );
+          _savedAccounts = updated.accounts;
+          _prefillFromAccount(active);
+          _reauthAccount = active;
+          _showManualForm = true;
+          _errorMessage =
+              'Session expired for ${active.displayLabel}. Enter password to reconnect.';
         }
+      } else if (_savedAccounts.isEmpty) {
+        _showManualForm = true;
       }
-    } catch (_) {}
+    } catch (_) {
+      _showManualForm = _savedAccounts.isEmpty;
+    }
 
     if (mounted) {
       setState(() {
@@ -67,11 +86,159 @@ class _InitialScreenState extends State<InitialScreen> {
     }
   }
 
+  void _prefillFromAccount(SavedAccount account) {
+    _labelController.text = account.label;
+    _ipController.text = account.serverHostUrl;
+    _usernameController.text = account.username;
+    _passwordController.clear();
+  }
+
+  void _openAddAccountForm() {
+    setState(() {
+      _reauthAccount = null;
+      _labelController.clear();
+      _ipController.text = 'http://127.0.0.1:10000';
+      _usernameController.clear();
+      _passwordController.clear();
+      _errorMessage = null;
+      _showManualForm = true;
+    });
+  }
+
+  void _openEditOrReauthForm(SavedAccount account) {
+    setState(() {
+      _reauthAccount = account;
+      _prefillFromAccount(account);
+      _errorMessage = null;
+      _showManualForm = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _passwordFocusNode.requestFocus();
+    });
+  }
+
+  Future<void> _selectSavedAccount(SavedAccount account) async {
+    if (_isLoading || _connectingAccountId != null) return;
+
+    if (!account.hasToken) {
+      _openEditOrReauthForm(account);
+      return;
+    }
+
+    setState(() {
+      _connectingAccountId = account.id;
+      _errorMessage = null;
+    });
+
+    try {
+      ApiClient.instance.restoreSession(
+        serverHostUrl: account.serverHostUrl,
+        authToken: account.authToken,
+        username: account.username,
+      );
+      final isValid = await ApiClient.instance.checkAuthStatus();
+      if (!mounted) return;
+      if (isValid) {
+        await SessionStorage.setActiveAccount(account.id);
+        if (!mounted) return;
+        Navigator.pushReplacementNamed(context, RoutesName.mainScreen);
+        return;
+      }
+
+      final updated = await SessionStorage.clearAccountToken(
+        account.id,
+        clearActive: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _savedAccounts = updated.accounts;
+        _reauthAccount = account;
+        _prefillFromAccount(account);
+        _showManualForm = true;
+        _errorMessage =
+            'Session expired for ${account.displayLabel}. Enter password to reconnect.';
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _passwordFocusNode.requestFocus();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = formatConnectionError(e, account.serverHostUrl);
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _connectingAccountId = null);
+      }
+    }
+  }
+
+  Future<void> _confirmRemoveSavedAccount(SavedAccount account) async {
+    if (_isLoading || _connectingAccountId != null) return;
+    final colors = context.appColors;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.popupMenuBackgroundColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: colors.popupMenuBorderColor),
+        ),
+        title: Text(
+          'Remove Account',
+          style: TextStyle(
+            color: colors.tablePrimaryTextColor,
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        content: Text(
+          'Remove "${account.displayLabel}" from saved accounts?',
+          style: TextStyle(
+            color: colors.tableSecondaryTextColor,
+            fontSize: 13.5,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(
+              'Cancel',
+              style: TextStyle(color: colors.tableSecondaryTextColor),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(
+              'Remove',
+              style: TextStyle(
+                color: colors.accentRedColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final updated = await SessionStorage.removeAccount(account.id);
+    if (!mounted) return;
+    setState(() {
+      _savedAccounts = updated.accounts;
+      if (_savedAccounts.isEmpty) {
+        _showManualForm = true;
+        _reauthAccount = null;
+      }
+    });
+  }
+
   @override
   void dispose() {
+    _labelController.dispose();
     _ipController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
+    _passwordFocusNode.dispose();
     super.dispose();
   }
 
@@ -83,7 +250,8 @@ class _InitialScreenState extends State<InitialScreen> {
       _errorMessage = null;
     });
 
-    final host = _ipController.text.trim();
+    final label = _labelController.text.trim();
+    final host = SavedAccount.normalizeHost(_ipController.text);
     final username = _usernameController.text.trim();
     final password = _passwordController.text.trim();
 
@@ -99,12 +267,23 @@ class _InitialScreenState extends State<InitialScreen> {
       if (success) {
         final token = ApiClient.instance.authToken;
         if (token != null && token.isNotEmpty) {
-          await SessionStorage.saveSession(SavedSession(
-            serverHostUrl: host,
-            authToken: token,
-            username: username,
-          ));
+          final id = SavedAccount.buildId(host, username);
+          final existing = _savedAccounts.where((a) => a.id == id);
+          final effectiveLabel = label.isNotEmpty
+              ? label
+              : (existing.isNotEmpty ? existing.first.label : '');
+          await SessionStorage.upsertAccount(
+            SavedAccount(
+              id: id,
+              label: effectiveLabel,
+              serverHostUrl: host,
+              username: username,
+              authToken: token,
+            ),
+            setActive: true,
+          );
         }
+        if (!mounted) return;
         Navigator.pushReplacementNamed(context, RoutesName.mainScreen);
       } else {
         setState(() {
@@ -303,82 +482,120 @@ class _InitialScreenState extends State<InitialScreen> {
   // ---------------------------------------------------------------------------
   Widget _buildLoginForm(BuildContext context, {required bool isCompact}) {
     final theme = Theme.of(context);
+    final showAccountPicker = _savedAccounts.isNotEmpty && !_showManualForm;
+
+    if (showAccountPicker) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!isCompact) ...[
+            Text(
+              'Choose an Account',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Select a saved daemon or add a new server.',
+              style: TextStyle(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
+          ..._buildStatusAndErrorBanners(context),
+          _buildSavedAccountsSection(context),
+          const SizedBox(height: 18),
+          SizedBox(
+            height: 46,
+            child: OutlinedButton.icon(
+              onPressed: _connectingAccountId != null
+                  ? null
+                  : _openAddAccountForm,
+              style: OutlinedButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                side: BorderSide(color: theme.colorScheme.outlineVariant),
+              ),
+              icon: const Icon(Icons.add_rounded, size: 19),
+              label: const Text(
+                'Add Another Account',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final formTitle = _reauthAccount != null
+        ? 'Sign in to ${_reauthAccount!.displayLabel}'
+        : (_savedAccounts.isNotEmpty ? 'Add Account' : 'Sign In');
 
     return Form(
       key: _formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!isCompact) ...[
+          if (_savedAccounts.isNotEmpty) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: _isLoading
+                    ? null
+                    : () {
+                        setState(() {
+                          _showManualForm = false;
+                          _reauthAccount = null;
+                          _errorMessage = null;
+                        });
+                      },
+                icon: const Icon(Icons.arrow_back_rounded, size: 17),
+                label: const Text(
+                  'Saved Accounts',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (!isCompact || _reauthAccount != null) ...[
             Text(
-              'Sign In',
+              formTitle,
               style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
           ],
 
-          if (widget.statusMessage != null) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: context.appColors.badgeErrorBackgroundColor,
-                border: Border.all(
-                  color: Color.fromRGBO(context.appColors.accentRedColor.red, context.appColors.accentRedColor.green, context.appColors.accentRedColor.blue, 0.5),
-                ),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.power_settings_new,
-                    color: context.appColors.accentRedColor,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      widget.statusMessage!,
-                      style: TextStyle(color: context.appColors.tablePrimaryTextColor, fontSize: 13),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ..._buildStatusAndErrorBanners(context),
 
-          if (_errorMessage != null) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: Color.fromRGBO(theme.colorScheme.errorContainer.red, theme.colorScheme.errorContainer.green, theme.colorScheme.errorContainer.blue, 0.5),
-                border: Border.all(color: theme.colorScheme.error),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.error_outline,
-                    color: theme.colorScheme.error,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _errorMessage!,
-                      style: TextStyle(
-                        color: theme.colorScheme.onErrorContainer,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                ],
+          // Optional Account Label
+          TextFormField(
+            controller: _labelController,
+            decoration: const InputDecoration(
+              labelText: 'Account Label (optional)',
+              hintText: 'e.g. Home NAS, Hydroxy Daemon',
+              prefixIcon: Icon(Icons.label_outline),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.all(Radius.circular(12)),
               ),
             ),
-          ],
+          ),
+
+          const SizedBox(height: 16),
 
           // Server Address
           TextFormField(
@@ -411,7 +628,11 @@ class _InitialScreenState extends State<InitialScreen> {
           // Password
           TextFormField(
             controller: _passwordController,
+            focusNode: _passwordFocusNode,
             obscureText: _obscurePassword,
+            onFieldSubmitted: (_) {
+              if (!_isLoading) _handleLogin();
+            },
             decoration: InputDecoration(
               labelText: 'Password',
               prefixIcon: const Icon(Icons.lock_outline),
@@ -436,7 +657,9 @@ class _InitialScreenState extends State<InitialScreen> {
           SizedBox(
             height: 52,
             child: ElevatedButton(
-              onPressed: _isLoading ? null : _handleLogin,
+              onPressed: (_isLoading || _connectingAccountId != null)
+                  ? null
+                  : _handleLogin,
               style: ElevatedButton.styleFrom(
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -464,6 +687,246 @@ class _InitialScreenState extends State<InitialScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  List<Widget> _buildStatusAndErrorBanners(BuildContext context) {
+    final theme = Theme.of(context);
+    return [
+      if (widget.statusMessage != null)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          margin: const EdgeInsets.only(bottom: 16),
+          decoration: BoxDecoration(
+            color: context.appColors.badgeErrorBackgroundColor,
+            border: Border.all(
+              color: context.appColors.accentRedColor.withValues(alpha: 0.5),
+            ),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.power_settings_new,
+                color: context.appColors.accentRedColor,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.statusMessage!,
+                  style: TextStyle(
+                    color: context.appColors.tablePrimaryTextColor,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      if (_errorMessage != null)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          margin: const EdgeInsets.only(bottom: 16),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.errorContainer.withValues(alpha: 0.5),
+            border: Border.all(color: theme.colorScheme.error),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.error_outline,
+                color: theme.colorScheme.error,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _errorMessage!,
+                  style: TextStyle(
+                    color: theme.colorScheme.onErrorContainer,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  Widget _buildSavedAccountsSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.appColors;
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 320),
+      child: ListView.separated(
+        shrinkWrap: true,
+        itemCount: _savedAccounts.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final account = _savedAccounts[index];
+          final isConnecting = _connectingAccountId == account.id;
+          final subtitle = account.username.isNotEmpty
+              ? '${account.username} @ ${account.serverHostUrl}'
+              : account.serverHostUrl;
+          final accentColor = account.hasToken
+              ? colors.accentGreenColor
+              : colors.accentBlueColor;
+          final initial = account.displayLabel.isNotEmpty
+              ? account.displayLabel[0].toUpperCase()
+              : 'H';
+
+          return Material(
+            color: colors.dataCardBackgroundColor,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: (_isLoading || _connectingAccountId != null)
+                  ? null
+                  : () => _selectSavedAccount(account),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isConnecting
+                        ? theme.colorScheme.primary
+                        : (account.hasToken
+                              ? colors.accentGreenColor.withValues(alpha: 0.35)
+                              : colors.dividerColor),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: accentColor.withValues(alpha: 0.14),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: accentColor.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: isConnecting
+                          ? SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: accentColor,
+                              ),
+                            )
+                          : Text(
+                              initial,
+                              style: TextStyle(
+                                color: accentColor,
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  account.displayLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: colors.tablePrimaryTextColor,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: accentColor.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  account.hasToken ? 'Ready' : 'Sign in',
+                                  style: TextStyle(
+                                    color: accentColor,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.tableSecondaryTextColor,
+                              fontSize: 11.5,
+                              fontFamily: 'monospace',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Edit / Sign in',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 30,
+                        minHeight: 30,
+                      ),
+                      iconSize: 16,
+                      icon: Icon(
+                        Icons.edit_outlined,
+                        color: colors.tableSecondaryTextColor,
+                      ),
+                      onPressed: (_isLoading || _connectingAccountId != null)
+                          ? null
+                          : () => _openEditOrReauthForm(account),
+                    ),
+                    IconButton(
+                      tooltip: 'Remove account',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 30,
+                        minHeight: 30,
+                      ),
+                      iconSize: 16,
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        color: colors.tableSecondaryTextColor,
+                      ),
+                      onPressed: (_isLoading || _connectingAccountId != null)
+                          ? null
+                          : () => _confirmRemoveSavedAccount(account),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

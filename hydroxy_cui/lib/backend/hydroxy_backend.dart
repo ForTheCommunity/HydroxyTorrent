@@ -25,6 +25,10 @@ abstract class HydroxyBackend {
   /// Whether this client uses remote session authentication (shows Logout button).
   bool get supportsLogout => false;
 
+  /// Whether this client supports switching between multiple saved accounts
+  /// without revoking the current session token on the server.
+  bool get supportsSwitchAccount => false;
+
   /// Whether this client supports adding `.torrent` files directly through the UI.
   bool get supportsAddTorrent => false;
 
@@ -166,6 +170,8 @@ abstract class HydroxyBackend {
   // ---------------------------------------------------------------------------
   // Lifecycle / Session Actions
   // ---------------------------------------------------------------------------
+
+  Future<void> switchAccount() async {}
 
   Future<void> logout() async {}
 

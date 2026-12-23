@@ -22,6 +22,9 @@ class HttpDaemonBackend extends HydroxyBackend {
   bool get supportsLogout => true;
 
   @override
+  bool get supportsSwitchAccount => !kIsWeb && !kIsWasm;
+
+  @override
   bool get supportsAddTorrent => true;
 
   @override
@@ -174,6 +177,9 @@ class HttpDaemonBackend extends HydroxyBackend {
         removeTorrents: removeTorrents,
         deleteFiles: deleteFiles,
       );
+
+  @override
+  Future<void> switchAccount() => ApiClient.instance.switchAccount();
 
   @override
   Future<void> logout() => ApiClient.instance.logout();
@@ -343,6 +349,15 @@ class ApiClient {
     }
   }
 
+  /// Disconnects locally without revoking the token on the server so the user
+  /// can switch back to this saved account in one click.
+  Future<void> switchAccount() async {
+    _authToken = null;
+    _username = null;
+    resetConnectionState();
+    await SessionStorage.setActiveAccount(null);
+  }
+
   Future<void> logout() async {
     try {
       if (isAuthenticated) {
@@ -357,7 +372,7 @@ class ApiClient {
       _authToken = null;
       _username = null;
       resetConnectionState();
-      await SessionStorage.clearSession();
+      await SessionStorage.clearActiveSession();
     }
   }
 

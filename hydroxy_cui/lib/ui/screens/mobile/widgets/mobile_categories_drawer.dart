@@ -16,6 +16,7 @@ class MobileCategoriesDrawer extends StatefulWidget {
   final ValueChanged<String?> onFilterSelected;
   final SystemStatsModel? systemStats;
   final VoidCallback onShowLogs;
+  final VoidCallback? onSwitchAccount;
   final VoidCallback onLogout;
   final VoidCallback onShutdown;
 
@@ -25,6 +26,7 @@ class MobileCategoriesDrawer extends StatefulWidget {
     required this.onFilterSelected,
     this.systemStats,
     required this.onShowLogs,
+    this.onSwitchAccount,
     required this.onLogout,
     required this.onShutdown,
   });
@@ -1047,31 +1049,158 @@ class _MobileCategoriesDrawerState extends State<MobileCategoriesDrawer> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      if (backend.supportsLogout) ...[
+                  if (backend.supportsLogout) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: PopupMenuButton<String>(
+                            color: colors.popupMenuBackgroundColor,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              side: BorderSide(
+                                color: colors.popupMenuBorderColor,
+                              ),
+                            ),
+                            onSelected: (val) {
+                              Navigator.of(context).pop();
+                              switch (val) {
+                                case 'switch':
+                                  widget.onSwitchAccount?.call();
+                                  break;
+                                case 'logout':
+                                  widget.onLogout();
+                                  break;
+                                case 'shutdown':
+                                  widget.onShutdown();
+                                  break;
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              if (backend.supportsSwitchAccount &&
+                                  widget.onSwitchAccount != null)
+                                PopupMenuItem<String>(
+                                  value: 'switch',
+                                  height: 36,
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.switch_account_outlined,
+                                        size: 16,
+                                        color: colors.accentBlueColor,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        'Switch Account',
+                                        style: TextStyle(
+                                          color: colors.tablePrimaryTextColor,
+                                          fontSize: 12.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              PopupMenuItem<String>(
+                                value: 'logout',
+                                height: 36,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.logout_rounded,
+                                      size: 16,
+                                      color: colors.accentAmberColor,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Logout',
+                                      style: TextStyle(
+                                        color: colors.tablePrimaryTextColor,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const PopupMenuDivider(height: 8),
+                              PopupMenuItem<String>(
+                                value: 'shutdown',
+                                height: 36,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.power_settings_new_rounded,
+                                      size: 16,
+                                      color: colors.accentRedColor,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      backend.shutdownDialogTitle,
+                                      style: TextStyle(
+                                        color: colors.accentRedColor,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.dataCardBackgroundColor,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: colors.dividerColor.withValues(
+                                    alpha: 0.7,
+                                  ),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.power_settings_new_rounded,
+                                    size: 15,
+                                    color: colors.accentRedColor,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      'Power',
+                                      style: TextStyle(
+                                        color: colors.accentRedColor,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ] else ...[
+                    Row(
+                      children: [
                         buildFooterAction(
-                          icon: Icons.logout_rounded,
-                          label: 'Logout',
-                          color: colors.titleBarTextColor,
+                          icon: Icons.power_settings_new_rounded,
+                          label: backend.shutdownLabel,
+                          color: colors.accentRedColor,
                           onPressed: () {
                             Navigator.of(context).pop();
-                            widget.onLogout();
+                            widget.onShutdown();
                           },
                         ),
-                        const SizedBox(width: 6),
                       ],
-                      buildFooterAction(
-                        icon: Icons.power_settings_new_rounded,
-                        label: backend.shutdownLabel,
-                        color: colors.accentRedColor,
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                          widget.onShutdown();
-                        },
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ],
               );
             },

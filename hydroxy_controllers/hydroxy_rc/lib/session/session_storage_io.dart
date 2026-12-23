@@ -41,44 +41,100 @@ class SessionStorage {
     return Directory('./.$packageName');
   }
 
-  static File get _sessionFile {
+  static File get _accountsFile {
     final dir = getApplicationSupportDirectory();
     if (!dir.existsSync()) {
       try {
         dir.createSync(recursive: true);
       } catch (_) {}
     }
-    return File('${dir.path}/session.json');
+    return File('${dir.path}/accounts.json');
   }
 
-  static Future<SavedSession?> loadSession() async {
+  static Future<SavedAccountsStore> loadAccounts() async {
     try {
-      final file = _sessionFile;
-      if (!await file.exists()) return null;
+      final file = _accountsFile;
+      if (!await file.exists()) return const SavedAccountsStore();
       final content = await file.readAsString();
-      if (content.trim().isEmpty) return null;
+      if (content.trim().isEmpty) return const SavedAccountsStore();
       final map = jsonDecode(content) as Map<String, dynamic>;
-      final session = SavedSession.fromJson(map);
-      if (session.authToken.isEmpty) return null;
-      return session;
+      return SavedAccountsStore.fromJson(map);
     } catch (_) {
-      return null;
+      return const SavedAccountsStore();
     }
   }
 
-  static Future<void> saveSession(SavedSession session) async {
+  static Future<void> saveAccountsStore(SavedAccountsStore store) async {
     try {
-      final file = _sessionFile;
-      await file.writeAsString(jsonEncode(session.toJson()), flush: true);
+      final file = _accountsFile;
+      await file.writeAsString(jsonEncode(store.toJson()), flush: true);
     } catch (_) {}
   }
 
-  static Future<void> clearSession() async {
-    try {
-      final file = _sessionFile;
-      if (await file.exists()) {
-        await file.delete();
-      }
-    } catch (_) {}
+  static Future<SavedAccountsStore> upsertAccount(
+    SavedAccount account, {
+    bool setActive = true,
+  }) async {
+    final store = await loadAccounts();
+    final updated = [
+      account,
+      ...store.accounts.where((a) => a.id != account.id),
+    ];
+    final next = SavedAccountsStore(
+      activeAccountId: setActive ? account.id : store.activeAccountId,
+      accounts: updated,
+    );
+    await saveAccountsStore(next);
+    return next;
+  }
+
+  static Future<SavedAccountsStore> setActiveAccount(String? accountId) async {
+    final store = await loadAccounts();
+    final next = SavedAccountsStore(
+      activeAccountId: accountId,
+      accounts: store.accounts,
+    );
+    await saveAccountsStore(next);
+    return next;
+  }
+
+  static Future<SavedAccountsStore> clearAccountToken(
+    String accountId, {
+    bool clearActive = false,
+  }) async {
+    final store = await loadAccounts();
+    final updated = store.accounts
+        .map((a) => a.id == accountId ? a.copyWith(authToken: '') : a)
+        .toList();
+    final nextActive =
+        (clearActive && store.activeAccountId == accountId)
+            ? null
+            : store.activeAccountId;
+    final next = SavedAccountsStore(
+      activeAccountId: nextActive,
+      accounts: updated,
+    );
+    await saveAccountsStore(next);
+    return next;
+  }
+
+  static Future<SavedAccountsStore> removeAccount(String accountId) async {
+    final store = await loadAccounts();
+    final updated = store.accounts.where((a) => a.id != accountId).toList();
+    final nextActive =
+        store.activeAccountId == accountId ? null : store.activeAccountId;
+    final next = SavedAccountsStore(
+      activeAccountId: nextActive,
+      accounts: updated,
+    );
+    await saveAccountsStore(next);
+    return next;
+  }
+
+  static Future<void> clearActiveSession() async {
+    final store = await loadAccounts();
+    final activeId = store.activeAccountId;
+    if (activeId == null || activeId.isEmpty) return;
+    await clearAccountToken(activeId, clearActive: true);
   }
 }

@@ -10,10 +10,5 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<_Login>(_login);
   }
 
-  Future<void> _login(_Login event, Emitter<AuthState> emit) async {
-    // trying to do loginn....
-    print("Username -> ${event.username}");
-    print("Password -> ${event.password}");
-    
-  }
+  Future<void> _login(_Login event, Emitter<AuthState> emit) async {}
 }
