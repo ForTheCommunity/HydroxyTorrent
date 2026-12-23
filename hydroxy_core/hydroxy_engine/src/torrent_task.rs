@@ -880,15 +880,15 @@ impl TorrentTask {
             map.iter()
                 .enumerate()
                 .map(|(i, region)| {
-                    let name = std::path::Path::new(&region.path)
+                    let clean_path = region.final_path();
+                    let name = std::path::Path::new(clean_path)
                         .file_name()
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_else(|| format!("file_{}", i));
-                    let rel_path = region
-                        .path
+                    let rel_path = clean_path
                         .strip_prefix(&root_dir_prefix)
-                        .or_else(|| region.path.strip_prefix(&active_root_dir))
-                        .unwrap_or(&region.path)
+                        .or_else(|| clean_path.strip_prefix(&active_root_dir))
+                        .unwrap_or(clean_path)
                         .trim_start_matches('/')
                         .to_string();
                     let f_p = hot_state
