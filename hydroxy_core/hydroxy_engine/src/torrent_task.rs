@@ -755,12 +755,22 @@ impl TorrentTask {
         let (active_root_dir, mut is_in_temp) = match &self.temp_dir {
             Some(temp) if !temp.trim().is_empty() => {
                 let temp_path = std::path::Path::new(temp).join(&torrent_info.info.name);
+                let temp_part_path = std::path::Path::new(temp).join(format!(
+                    "{}{}",
+                    torrent_info.info.name,
+                    hydroxy_storage_io::file_region::INCOMPLETE_FILE_SUFFIX
+                ));
                 let final_path =
                     std::path::Path::new(&self.final_dir).join(&torrent_info.info.name);
+                let final_part_path = std::path::Path::new(&self.final_dir).join(format!(
+                    "{}{}",
+                    torrent_info.info.name,
+                    hydroxy_storage_io::file_region::INCOMPLETE_FILE_SUFFIX
+                ));
 
-                if temp_path.exists() {
+                if temp_path.exists() || temp_part_path.exists() {
                     (temp.clone(), true)
-                } else if final_path.exists() {
+                } else if final_path.exists() || final_part_path.exists() {
                     (self.final_dir.clone(), false)
                 } else {
                     (temp.clone(), true)
@@ -770,6 +780,7 @@ impl TorrentTask {
         };
 
         // filemap
+        let piece_length = torrent_info.info.piece_length as u32;
         let mut initial_file_map = FileRegion::build_file_map(&torrent_info, &active_root_dir);
         let file_spans: Vec<(u64, u64)> = initial_file_map
             .iter()
@@ -789,16 +800,24 @@ impl TorrentTask {
                 .unwrap_or(hydroxy_state::FILE_PRIORITY_NORMAL)
                 == hydroxy_state::FILE_PRIORITY_SKIP;
         }
+        FileRegion::sync_incomplete_paths(
+            &mut initial_file_map,
+            &hot_state.pieces,
+            piece_length as u64,
+        );
         let file_map = Arc::new(RwLock::new(initial_file_map));
-        let parts_file: Option<Arc<PartsFile>> = match hydroxy_config::HydroxyConfig::parts_dir() {
-            Ok(parts_dir) => {
-                let parts_path = parts_dir.join(format!("{}.parts", info_hash_sha1));
-                Some(Arc::new(PartsFile::load(parts_path).await))
-            }
-            Err(_) => None,
+        let parts_file: Option<Arc<PartsFile>> = if !torrent_info.info.files.is_empty() {
+            let parts_path = std::path::PathBuf::from(format!(
+                "{}/{}/.{}.parts",
+                active_root_dir.trim_end_matches('/'),
+                torrent_info.info.name,
+                info_hash_sha1
+            ));
+            Some(Arc::new(PartsFile::load(parts_path).await))
+        } else {
+            None
         };
         let total_pieces = torrent_info.info.pieces.len() / 20;
-        let piece_length = torrent_info.info.piece_length as u32;
         let torrent_name = torrent_info.info.name.clone();
         let torrent_announce = torrent_info.announce.clone();
         let piece_hashes = Arc::new(torrent_info.info.pieces.clone());
@@ -945,6 +964,14 @@ impl TorrentTask {
             hot_state.pieces = recheck.bitfield;
             hot_state.total_downloaded = recheck.completed_bytes;
             let _ = TorrentState::save_state(hot_state.clone()).await;
+            {
+                let mut map_guard = file_map.write().await;
+                FileRegion::sync_incomplete_paths(
+                    &mut *map_guard,
+                    &hot_state.pieces,
+                    piece_length as u64,
+                );
+            }
             self.stats_registry.set_initial_bitfield(
                 &info_hash_sha1,
                 &hot_state.pieces,
@@ -1020,12 +1047,21 @@ impl TorrentTask {
                 if let Err(e) = hydroxy_storage_io::move_file_or_dir(&src, &dst).await {
                     warn!("Failed to move completed torrent to final directory: {}", e);
                 } else {
-                    let prev_skipped: Vec<bool> = map_guard.iter().map(|r| r.skipped).collect();
-                    let mut new_map = FileRegion::build_file_map(&torrent_info, &self.final_dir);
-                    for (region, skipped) in new_map.iter_mut().zip(prev_skipped) {
-                        region.skipped = skipped;
-                    }
+                    let new_map = Self::rebuild_file_map_preserving_state(
+                        &*map_guard,
+                        &torrent_info,
+                        &self.final_dir,
+                    );
                     *map_guard = new_map;
+                    if let Some(ref pf) = parts_file {
+                        pf.set_path(std::path::PathBuf::from(format!(
+                            "{}/{}/.{}.parts",
+                            self.final_dir.trim_end_matches('/'),
+                            torrent_info.info.name,
+                            info_hash_sha1
+                        )))
+                        .await;
+                    }
                     is_in_temp = false;
                     info!(
                         target: "major",
@@ -1318,8 +1354,35 @@ impl TorrentTask {
         // Main supervision loop: watch for commands, finished workers & new peers
         loop {
             tokio::select! {
-                Ok(_) = task_have_rx.recv() => {
+                have_res = task_have_rx.recv() => {
+                    match have_res {
+                        Ok(piece_idx) => {
+                            Self::finalize_completed_files_for_piece(
+                                &file_map,
+                                &piece_allocator,
+                                piece_idx,
+                                piece_length as u64,
+                                total_torrent_size,
+                            )
+                            .await;
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            Self::finalize_all_completed_files(
+                                &file_map,
+                                &piece_allocator,
+                                piece_length as u64,
+                            )
+                            .await;
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => {}
+                    }
                     if piece_allocator.lock().await.all_complete() {
+                        Self::finalize_all_completed_files(
+                            &file_map,
+                            &piece_allocator,
+                            piece_length as u64,
+                        )
+                        .await;
                         webseed_set.shutdown().await;
                         if is_in_temp {
                             if let Some(ref temp) = self.temp_dir {
@@ -1336,12 +1399,21 @@ impl TorrentTask {
                                 if let Err(e) = hydroxy_storage_io::move_file_or_dir(&src, &dst).await {
                                     warn!("Failed to move completed torrent to final directory: {}", e);
                                 } else {
-                                    let prev_skipped: Vec<bool> = map_guard.iter().map(|r| r.skipped).collect();
-                                    let mut new_map = FileRegion::build_file_map(&torrent_info, &self.final_dir);
-                                    for (region, skipped) in new_map.iter_mut().zip(prev_skipped) {
-                                        region.skipped = skipped;
-                                    }
+                                    let new_map = Self::rebuild_file_map_preserving_state(
+                                        &*map_guard,
+                                        &torrent_info,
+                                        &self.final_dir,
+                                    );
                                     *map_guard = new_map;
+                                    if let Some(ref pf) = parts_file {
+                                        pf.set_path(std::path::PathBuf::from(format!(
+                                            "{}/{}/.{}.parts",
+                                            self.final_dir.trim_end_matches('/'),
+                                            torrent_info.info.name,
+                                            info_hash_sha1
+                                        )))
+                                        .await;
+                                    }
                                     is_in_temp = false;
                                     info!(
                                         target: "major",
@@ -1607,9 +1679,10 @@ impl TorrentTask {
                                 snapshot
                             };
 
-                            // Keep `file_map[i].skipped` in sync and flush any `.parts`
-                            // boundary pieces into newly un-skipped files.
+                            // Keep `file_map[i].skipped` and `.hot_part` suffixes in sync,
+                            // then flush any `.parts` boundary pieces into newly un-skipped files.
                             {
+                                let bitfield = piece_allocator.lock().await.to_bitfield(total_pieces);
                                 let mut map = file_map.write().await;
                                 for (i, region) in map.iter_mut().enumerate() {
                                     region.skipped = updated_file_priorities
@@ -1618,6 +1691,11 @@ impl TorrentTask {
                                         .unwrap_or(hydroxy_state::FILE_PRIORITY_NORMAL)
                                         == hydroxy_state::FILE_PRIORITY_SKIP;
                                 }
+                                FileRegion::sync_incomplete_paths(
+                                    &mut *map,
+                                    &bitfield,
+                                    piece_length as u64,
+                                );
                             }
                             if let Some(ref pf) = parts_file {
                                 let cached = pf.all_pieces().await;
@@ -1873,6 +1951,21 @@ impl TorrentTask {
                             self.stats_registry.clear_peers(&info_hash_sha1);
                             self.stats_registry.set_status(&info_hash_sha1, Some("checking".to_string()));
 
+                            // Before recheck, if a user placed a non-suffixed file on disk
+                            // where we expected `.hot_part`, switch to that file so it verifies.
+                            {
+                                let mut map = file_map.write().await;
+                                for region in map.iter_mut() {
+                                    if !android_saf::is_saf_path(&region.path)
+                                        && region.is_incomplete_path()
+                                        && !std::path::Path::new(&region.path).exists()
+                                        && std::path::Path::new(region.final_path()).exists()
+                                    {
+                                        region.path = region.final_path().to_string();
+                                    }
+                                }
+                            }
+
                             let recheck = {
                                 let map = file_map.read().await;
                                 crate::piece_verifier::verify_torrent_data_on_disk(
@@ -1884,6 +1977,15 @@ impl TorrentTask {
                                     parts_file.as_deref(),
                                 ).await
                             };
+
+                            {
+                                let mut map = file_map.write().await;
+                                FileRegion::sync_incomplete_paths(
+                                    &mut *map,
+                                    &recheck.bitfield,
+                                    piece_length as u64,
+                                );
+                            }
 
                             let file_priorities = {
                                 let mut state = torrent_state.lock().await;
@@ -1929,12 +2031,21 @@ impl TorrentTask {
                                         if let Err(e) = hydroxy_storage_io::move_file_or_dir(&src, &dst).await {
                                             warn!("Failed to move completed torrent to final directory: {}", e);
                                         } else {
-                                            let prev_skipped: Vec<bool> = map_guard.iter().map(|r| r.skipped).collect();
-                                            let mut new_map = FileRegion::build_file_map(&torrent_info, &self.final_dir);
-                                            for (region, skipped) in new_map.iter_mut().zip(prev_skipped) {
-                                                region.skipped = skipped;
-                                            }
+                                            let new_map = Self::rebuild_file_map_preserving_state(
+                                                &*map_guard,
+                                                &torrent_info,
+                                                &self.final_dir,
+                                            );
                                             *map_guard = new_map;
+                                            if let Some(ref pf) = parts_file {
+                                                pf.set_path(std::path::PathBuf::from(format!(
+                                                    "{}/{}/.{}.parts",
+                                                    self.final_dir.trim_end_matches('/'),
+                                                    torrent_info.info.name,
+                                                    info_hash_sha1
+                                                )))
+                                                .await;
+                                            }
                                             is_in_temp = false;
                                             info!(
                                                 target: "major",
@@ -2466,6 +2577,12 @@ impl TorrentTask {
 
                     // Check if all pieces are complete
                     if piece_allocator.lock().await.all_complete() {
+                        Self::finalize_all_completed_files(
+                            &file_map,
+                            &piece_allocator,
+                            piece_length as u64,
+                        )
+                        .await;
                         if is_in_temp {
                             if let Some(ref temp) = self.temp_dir {
                                 let src = std::path::Path::new(temp).join(&torrent_info.info.name);
@@ -2481,12 +2598,21 @@ impl TorrentTask {
                                 if let Err(e) = hydroxy_storage_io::move_file_or_dir(&src, &dst).await {
                                     warn!("Failed to move completed torrent to final directory: {}", e);
                                 } else {
-                                    let prev_skipped: Vec<bool> = map_guard.iter().map(|r| r.skipped).collect();
-                                    let mut new_map = FileRegion::build_file_map(&torrent_info, &self.final_dir);
-                                    for (region, skipped) in new_map.iter_mut().zip(prev_skipped) {
-                                        region.skipped = skipped;
-                                    }
+                                    let new_map = Self::rebuild_file_map_preserving_state(
+                                        &*map_guard,
+                                        &torrent_info,
+                                        &self.final_dir,
+                                    );
                                     *map_guard = new_map;
+                                    if let Some(ref pf) = parts_file {
+                                        pf.set_path(std::path::PathBuf::from(format!(
+                                            "{}/{}/.{}.parts",
+                                            self.final_dir.trim_end_matches('/'),
+                                            torrent_info.info.name,
+                                            info_hash_sha1
+                                        )))
+                                        .await;
+                                    }
                                     is_in_temp = false;
                                     info!(
                                         target: "major",
@@ -3108,6 +3234,175 @@ impl TorrentTask {
             webseed_set.spawn(async move {
                 worker.start().await;
             });
+        }
+    }
+
+    /// Rebuilds `file_map` under `final_dir` while preserving each file's `skipped`
+    /// flag and `.hot_part` incomplete suffix.
+    fn rebuild_file_map_preserving_state(
+        prev: &[FileRegion],
+        torrent_info: &TorrentInfo,
+        final_dir: &str,
+    ) -> Vec<FileRegion> {
+        let mut new_map = FileRegion::build_file_map(torrent_info, final_dir);
+        for (region, old) in new_map.iter_mut().zip(prev.iter()) {
+            region.skipped = old.skipped;
+            if old.is_incomplete_path()
+                && !android_saf::is_saf_path(&region.path)
+                && region.length > 0
+            {
+                region.path = region.incomplete_path();
+            }
+        }
+        new_map
+    }
+
+    /// Checks only files overlapping `piece_index` and atomically renames any newly
+    /// completed `.hot_part` file to its final filename.
+    async fn finalize_completed_files_for_piece(
+        file_map: &Arc<RwLock<Vec<FileRegion>>>,
+        piece_allocator: &Arc<Mutex<PieceAllocator>>,
+        piece_index: u32,
+        piece_length: u64,
+        total_torrent_size: u64,
+    ) {
+        if piece_length == 0 {
+            return;
+        }
+        let p_start = piece_index as u64 * piece_length;
+        let p_end = (p_start + piece_length).min(total_torrent_size);
+
+        let candidates: Vec<(usize, usize, usize)> = {
+            let map = file_map.read().await;
+            map.iter()
+                .enumerate()
+                .filter_map(|(idx, r)| {
+                    if r.skipped
+                        || !r.is_incomplete_path()
+                        || p_start >= r.offset_in_torrent + r.length
+                        || p_end <= r.offset_in_torrent
+                    {
+                        return None;
+                    }
+                    let (first, last) = r.piece_range(piece_length)?;
+                    Some((idx, first, last))
+                })
+                .collect()
+        };
+
+        if candidates.is_empty() {
+            return;
+        }
+
+        let completed_indices: Vec<usize> = {
+            let alloc = piece_allocator.lock().await;
+            candidates
+                .into_iter()
+                .filter_map(|(idx, first, last)| {
+                    alloc.is_piece_range_complete(first, last).then_some(idx)
+                })
+                .collect()
+        };
+
+        if completed_indices.is_empty() {
+            return;
+        }
+
+        let mut map = file_map.write().await;
+        for idx in completed_indices {
+            if let Some(region) = map.get_mut(idx) {
+                if !region.is_incomplete_path() {
+                    continue;
+                }
+                let old_path = region.path.clone();
+                let final_path = region.final_path().to_string();
+                if std::path::Path::new(&old_path).exists() {
+                    match tokio::fs::rename(&old_path, &final_path).await {
+                        Ok(()) => {
+                            region.path = final_path;
+                            info!(target: "minor", "Finalized completed file: {}", region.path);
+                        }
+                        Err(e) => {
+                            warn!(
+                                "Failed to finalize '{}' -> '{}': {}",
+                                old_path, final_path, e
+                            );
+                        }
+                    }
+                } else {
+                    region.path = final_path;
+                }
+            }
+        }
+    }
+
+    /// Scans all incomplete `.hot_part` files in `file_map` and renames any that
+    /// now have 100% of their pieces verified in `piece_allocator`.
+    async fn finalize_all_completed_files(
+        file_map: &Arc<RwLock<Vec<FileRegion>>>,
+        piece_allocator: &Arc<Mutex<PieceAllocator>>,
+        piece_length: u64,
+    ) {
+        if piece_length == 0 {
+            return;
+        }
+        let candidates: Vec<(usize, usize, usize)> = {
+            let map = file_map.read().await;
+            map.iter()
+                .enumerate()
+                .filter_map(|(idx, r)| {
+                    if r.skipped || !r.is_incomplete_path() {
+                        return None;
+                    }
+                    let (first, last) = r.piece_range(piece_length)?;
+                    Some((idx, first, last))
+                })
+                .collect()
+        };
+
+        if candidates.is_empty() {
+            return;
+        }
+
+        let completed_indices: Vec<usize> = {
+            let alloc = piece_allocator.lock().await;
+            candidates
+                .into_iter()
+                .filter_map(|(idx, first, last)| {
+                    alloc.is_piece_range_complete(first, last).then_some(idx)
+                })
+                .collect()
+        };
+
+        if completed_indices.is_empty() {
+            return;
+        }
+
+        let mut map = file_map.write().await;
+        for idx in completed_indices {
+            if let Some(region) = map.get_mut(idx) {
+                if !region.is_incomplete_path() {
+                    continue;
+                }
+                let old_path = region.path.clone();
+                let final_path = region.final_path().to_string();
+                if std::path::Path::new(&old_path).exists() {
+                    match tokio::fs::rename(&old_path, &final_path).await {
+                        Ok(()) => {
+                            region.path = final_path;
+                            info!(target: "minor", "Finalized completed file: {}", region.path);
+                        }
+                        Err(e) => {
+                            warn!(
+                                "Failed to finalize '{}' -> '{}': {}",
+                                old_path, final_path, e
+                            );
+                        }
+                    }
+                } else {
+                    region.path = final_path;
+                }
+            }
         }
     }
 }

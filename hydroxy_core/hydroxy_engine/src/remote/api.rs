@@ -719,20 +719,11 @@ pub async fn remove_dottorrent_from_dir(dir: &std::path::Path, target_info_hash:
 }
 
 pub async fn remove_state_file(state_dir: &std::path::Path, info_hash: &str) {
-    let mut variations = vec![
+    let variations = [
         state_dir.join(format!("{}.hot_state", info_hash)),
         state_dir.join(format!("{}.hot_state", info_hash.to_ascii_lowercase())),
         state_dir.join(format!("{}.hot_state", info_hash.to_ascii_uppercase())),
-        state_dir.join(format!("{}.parts", info_hash)),
-        state_dir.join(format!("{}.parts", info_hash.to_ascii_lowercase())),
-        state_dir.join(format!("{}.parts", info_hash.to_ascii_uppercase())),
     ];
-    if let Some(data_dir) = state_dir.parent() {
-        let parts_dir = data_dir.join("parts");
-        variations.push(parts_dir.join(format!("{}.parts", info_hash)));
-        variations.push(parts_dir.join(format!("{}.parts", info_hash.to_ascii_lowercase())));
-        variations.push(parts_dir.join(format!("{}.parts", info_hash.to_ascii_uppercase())));
-    }
     for p in &variations {
         if android_saf::is_saf_path_ref(p) {
             let del = p.to_string_lossy().to_string();
@@ -770,6 +761,16 @@ pub async fn remove_downloaded_content(
                 tracing::info!("Removing downloaded file: {:?}", p);
                 let _ = tokio::fs::remove_file(p).await;
             }
+            let part_fp = format!(
+                "{}{}",
+                fp,
+                hydroxy_storage_io::file_region::INCOMPLETE_FILE_SUFFIX
+            );
+            let part_p = std::path::Path::new(&part_fp);
+            if part_p.exists() && part_p.is_file() {
+                tracing::info!("Removing incomplete downloaded file: {:?}", part_p);
+                let _ = tokio::fs::remove_file(part_p).await;
+            }
         }
     }
 
@@ -796,6 +797,15 @@ pub async fn remove_downloaded_content(
                 let _ = tokio::fs::remove_file(&content_path).await;
             }
         }
+        let part_content_path = root_dir.join(format!(
+            "{}{}",
+            name,
+            hydroxy_storage_io::file_region::INCOMPLETE_FILE_SUFFIX
+        ));
+        if !android_saf::is_saf_path_ref(&part_content_path) && part_content_path.is_file() {
+            tracing::info!("Removing incomplete downloaded file: {:?}", part_content_path);
+            let _ = tokio::fs::remove_file(&part_content_path).await;
+        }
 
         // Also check directly under download_dir in case category was not set or changed
         let direct_path = download_dir.join(name);
@@ -813,6 +823,15 @@ pub async fn remove_downloaded_content(
                 tracing::info!("Removing downloaded file: {:?}", direct_path);
                 let _ = tokio::fs::remove_file(&direct_path).await;
             }
+        }
+        let part_direct_path = download_dir.join(format!(
+            "{}{}",
+            name,
+            hydroxy_storage_io::file_region::INCOMPLETE_FILE_SUFFIX
+        ));
+        if !android_saf::is_saf_path_ref(&part_direct_path) && part_direct_path.is_file() {
+            tracing::info!("Removing incomplete downloaded file: {:?}", part_direct_path);
+            let _ = tokio::fs::remove_file(&part_direct_path).await;
         }
     }
 }

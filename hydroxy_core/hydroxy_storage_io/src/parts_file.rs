@@ -13,7 +13,7 @@ const PARTS_VERSION: u8 = 1;
 /// skipped (`priority == 0`) files, so skipped files/folders are never created
 /// on disk while SHA-1 verification (recheck) and seeding remain intact.
 pub struct PartsFile {
-    path: PathBuf,
+    path: RwLock<PathBuf>,
     pieces: RwLock<BTreeMap<u32, Vec<u8>>>,
 }
 
@@ -39,9 +39,15 @@ impl PartsFile {
             .unwrap_or_default();
 
         Self {
-            path,
+            path: RwLock::new(path),
             pieces: RwLock::new(pieces),
         }
+    }
+
+    /// Updates the backing file path after the torrent folder moves (e.g. from `temp_dir` to `final_dir`).
+    pub async fn set_path(&self, new_path: PathBuf) {
+        let mut guard = self.path.write().await;
+        *guard = new_path;
     }
 
     pub async fn put_piece(&self, piece_index: u32, data: Vec<u8>) -> Result<(), StorageIOError> {
@@ -103,9 +109,10 @@ impl PartsFile {
     }
 
     async fn persist_bytes(&self, bytes: Vec<u8>) -> Result<(), StorageIOError> {
-        if android_saf::is_saf_path_ref(&self.path) {
-            let file_str = self.path.to_string_lossy().to_string();
-            let parent_str = self.path.parent().map(|p| p.to_string_lossy().to_string());
+        let path = self.path.read().await.clone();
+        if android_saf::is_saf_path_ref(&path) {
+            let file_str = path.to_string_lossy().to_string();
+            let parent_str = path.parent().map(|p| p.to_string_lossy().to_string());
             let res = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
                 if let Some(dir) = parent_str {
                     android_saf::saf_mkdirs(&dir)?;
@@ -119,28 +126,29 @@ impl PartsFile {
             return Ok(());
         }
 
-        if let Some(parent) = self.path.parent() {
+        if let Some(parent) = path.parent() {
             if !parent.exists() {
                 tokio::fs::create_dir_all(parent).await?;
             }
         }
-        let tmp_path = self.path.with_extension("parts.tmp");
+        let tmp_path = path.with_extension("parts.tmp");
         tokio::fs::write(&tmp_path, &bytes).await?;
-        tokio::fs::rename(&tmp_path, &self.path).await?;
+        tokio::fs::rename(&tmp_path, &path).await?;
         Ok(())
     }
 
     async fn delete_file(&self) -> Result<(), StorageIOError> {
-        if android_saf::is_saf_path_ref(&self.path) {
-            let p = self.path.to_string_lossy().to_string();
+        let path = self.path.read().await.clone();
+        if android_saf::is_saf_path_ref(&path) {
+            let p = path.to_string_lossy().to_string();
             let _ = tokio::task::spawn_blocking(move || {
                 let _ = android_saf::saf_delete(&p);
             })
             .await;
             return Ok(());
         }
-        if self.path.exists() {
-            let _ = tokio::fs::remove_file(&self.path).await;
+        if path.exists() {
+            let _ = tokio::fs::remove_file(&path).await;
         }
         Ok(())
     }

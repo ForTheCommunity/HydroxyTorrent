@@ -443,11 +443,6 @@ impl HydroxyConfig {
         Ok(data_dir.join("state").to_path_buf())
     }
 
-    pub fn parts_dir() -> Result<PathBuf, ConfigError> {
-        let data_dir = Self::data_dir()?;
-        Ok(data_dir.join("parts").to_path_buf())
-    }
-
     pub fn set_app_dirs(config_dir: PathBuf, data_dir: PathBuf) {
         let _ = APP_PATHS_OVERRIDE.set(AppPathsOverride {
             config_dir,

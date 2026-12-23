@@ -342,6 +342,14 @@ impl PieceAllocator {
             .all(|(i, p_s)| self.priority_of(i) == 0 || matches!(p_s, PieceStatus::Complete))
     }
 
+    /// Returns `true` if every piece in the inclusive range `[first..=last]` is `Complete`.
+    pub fn is_piece_range_complete(&self, first: usize, last: usize) -> bool {
+        if first > last || last >= self.pieces.len() {
+            return false;
+        }
+        (first..=last).all(|i| matches!(self.pieces[i], PieceStatus::Complete))
+    }
+
     pub fn wanted_pieces_count(&self) -> usize {
         (0..self.pieces.len())
             .filter(|&i| self.priority_of(i) > 0)
