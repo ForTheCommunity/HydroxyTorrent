@@ -6,7 +6,7 @@ use tokio::sync::RwLock;
 use crate::android_saf;
 use crate::errors::StorageIOError;
 
-const PARTS_MAGIC: &[u8; 4] = b"HPRT";
+const PARTS_MAGIC: &[u8; 4] = b"HPRT"; // "Hydroxy PaRTs"
 const PARTS_VERSION: u8 = 1;
 
 /// Stores full piece bytes for boundary pieces that overlap both wanted and

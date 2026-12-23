@@ -1020,7 +1020,12 @@ impl TorrentTask {
                 if let Err(e) = hydroxy_storage_io::move_file_or_dir(&src, &dst).await {
                     warn!("Failed to move completed torrent to final directory: {}", e);
                 } else {
-                    *map_guard = FileRegion::build_file_map(&torrent_info, &self.final_dir);
+                    let prev_skipped: Vec<bool> = map_guard.iter().map(|r| r.skipped).collect();
+                    let mut new_map = FileRegion::build_file_map(&torrent_info, &self.final_dir);
+                    for (region, skipped) in new_map.iter_mut().zip(prev_skipped) {
+                        region.skipped = skipped;
+                    }
+                    *map_guard = new_map;
                     is_in_temp = false;
                     info!(
                         target: "major",
@@ -1331,7 +1336,12 @@ impl TorrentTask {
                                 if let Err(e) = hydroxy_storage_io::move_file_or_dir(&src, &dst).await {
                                     warn!("Failed to move completed torrent to final directory: {}", e);
                                 } else {
-                                    *map_guard = FileRegion::build_file_map(&torrent_info, &self.final_dir);
+                                    let prev_skipped: Vec<bool> = map_guard.iter().map(|r| r.skipped).collect();
+                                    let mut new_map = FileRegion::build_file_map(&torrent_info, &self.final_dir);
+                                    for (region, skipped) in new_map.iter_mut().zip(prev_skipped) {
+                                        region.skipped = skipped;
+                                    }
+                                    *map_guard = new_map;
                                     is_in_temp = false;
                                     info!(
                                         target: "major",
@@ -1856,18 +1866,27 @@ impl TorrentTask {
                                 ).await
                             };
 
-                            {
+                            let file_priorities = {
                                 let mut state = torrent_state.lock().await;
                                 state.pieces = recheck.bitfield.clone();
                                 state.total_downloaded = recheck.completed_bytes;
                                 let _ = TorrentState::save_state(state.clone()).await;
-                            }
-                            {
+                                state.file_priority.clone()
+                            };
+                            let all_done = {
                                 let mut alloc = piece_allocator.lock().await;
                                 let seq = alloc.sequential;
                                 *alloc = PieceAllocator::from_hotstate_bitfield(&recheck.bitfield, total_pieces);
                                 alloc.sequential = seq;
-                            }
+                                let piece_prios = PieceAllocator::compute_piece_priorities(
+                                    &file_spans,
+                                    &file_priorities,
+                                    piece_length as u64,
+                                    total_pieces,
+                                );
+                                alloc.set_piece_priorities(piece_prios);
+                                alloc.all_complete()
+                            };
                             self.stats_registry.set_initial_bitfield(
                                 &info_hash_sha1,
                                 &recheck.bitfield,
@@ -1875,7 +1894,7 @@ impl TorrentTask {
                                 recheck.completed_bytes,
                             );
 
-                            if recheck.completed_pieces == total_pieces {
+                            if all_done {
                                 if is_in_temp {
                                     if let Some(ref temp) = self.temp_dir {
                                         let src = std::path::Path::new(temp).join(&torrent_info.info.name);
@@ -1891,7 +1910,12 @@ impl TorrentTask {
                                         if let Err(e) = hydroxy_storage_io::move_file_or_dir(&src, &dst).await {
                                             warn!("Failed to move completed torrent to final directory: {}", e);
                                         } else {
-                                            *map_guard = FileRegion::build_file_map(&torrent_info, &self.final_dir);
+                                            let prev_skipped: Vec<bool> = map_guard.iter().map(|r| r.skipped).collect();
+                                            let mut new_map = FileRegion::build_file_map(&torrent_info, &self.final_dir);
+                                            for (region, skipped) in new_map.iter_mut().zip(prev_skipped) {
+                                                region.skipped = skipped;
+                                            }
+                                            *map_guard = new_map;
                                             is_in_temp = false;
                                             info!(
                                                 target: "major",
@@ -1916,7 +1940,7 @@ impl TorrentTask {
                                 self.stats_registry.set_status(&info_hash_sha1, Some("queued".to_string()));
                             }
 
-                            let can_run = has_download_slot || recheck.completed_pieces == total_pieces;
+                            let can_run = has_download_slot || all_done;
                             if !is_paused && can_run {
                                 if !is_private {
                                     if let Some(ref lpd) = self.lpd_handle {
@@ -1931,7 +1955,7 @@ impl TorrentTask {
                                     }
                                 }
                                 if has_download_slot
-                                    && recheck.completed_pieces < total_pieces
+                                    && !all_done
                                     && !webseed_urls.is_empty()
                                 {
                                     Self::spawn_webseed_workers(
@@ -2438,7 +2462,12 @@ impl TorrentTask {
                                 if let Err(e) = hydroxy_storage_io::move_file_or_dir(&src, &dst).await {
                                     warn!("Failed to move completed torrent to final directory: {}", e);
                                 } else {
-                                    *map_guard = FileRegion::build_file_map(&torrent_info, &self.final_dir);
+                                    let prev_skipped: Vec<bool> = map_guard.iter().map(|r| r.skipped).collect();
+                                    let mut new_map = FileRegion::build_file_map(&torrent_info, &self.final_dir);
+                                    for (region, skipped) in new_map.iter_mut().zip(prev_skipped) {
+                                        region.skipped = skipped;
+                                    }
+                                    *map_guard = new_map;
                                     is_in_temp = false;
                                     info!(
                                         target: "major",
