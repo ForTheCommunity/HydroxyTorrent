@@ -222,6 +222,12 @@ pub fn convert(decoded_tracker_response: &BencodedValue) -> Result<TrackerRespon
             }
         }
 
+        // BEP 0024: Tracker Returns External IP (`external ip` — 4-byte IPv4 or 16-byte IPv6)
+        let external_ip = match dict.get(&b"external ip"[..]) {
+            Some(BencodedValue::String(ip_bytes)) => parse_bep24_external_ip(ip_bytes),
+            _ => None,
+        };
+
         Ok(TrackerResponse {
             complete,
             downloaded,
@@ -230,6 +236,7 @@ pub fn convert(decoded_tracker_response: &BencodedValue) -> Result<TrackerRespon
             min_interval,
             ipv4_peers,
             ipv6_peers,
+            external_ip,
         })
     } else {
         Err(TrackerError::TrackerResponseParseError(
@@ -237,4 +244,46 @@ pub fn convert(decoded_tracker_response: &BencodedValue) -> Result<TrackerRespon
         ))
     };
     tracker_response
+}
+
+/// Parses a BEP 0024 `"external ip"` compact byte string (4 bytes = IPv4, 16 bytes = IPv6).
+fn parse_bep24_external_ip(bytes: &[u8]) -> Option<IpAddr> {
+    let raw = match bytes.len() {
+        4 => IpAddr::V4(std::net::Ipv4Addr::new(
+            bytes[0], bytes[1], bytes[2], bytes[3],
+        )),
+        16 => {
+            let octets: [u8; 16] = bytes.try_into().ok()?;
+            IpAddr::V6(std::net::Ipv6Addr::from(octets))
+        }
+        _ => return None,
+    };
+    let normalized = Peer::normalize_ip(raw);
+    Peer::is_valid_peer_ip(normalized).then_some(normalized)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    #[test]
+    fn test_bep0024_parse_external_ip_v4_and_v6() {
+        // 4-byte public IPv4
+        assert_eq!(
+            parse_bep24_external_ip(&[203, 0, 113, 42]),
+            Some(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 42)))
+        );
+
+        // 16-byte public IPv6
+        let v6: Ipv6Addr = "2001:db8:85a3::8a2e:370:7334".parse().unwrap();
+        assert_eq!(
+            parse_bep24_external_ip(&v6.octets()),
+            Some(IpAddr::V6(v6))
+        );
+
+        // Unspecified / invalid length rejected
+        assert_eq!(parse_bep24_external_ip(&[0, 0, 0, 0]), None);
+        assert_eq!(parse_bep24_external_ip(&[1, 2, 3]), None);
+    }
 }

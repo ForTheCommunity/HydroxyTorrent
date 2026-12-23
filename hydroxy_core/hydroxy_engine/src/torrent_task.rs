@@ -2825,6 +2825,11 @@ impl TorrentTask {
 
                 match tracker.announce().await {
                     Ok(tracker_response) => {
+                        if let (Some(ext_ip), Some((registry, _))) =
+                            (tracker_response.external_ip, stats_opt.as_ref())
+                        {
+                            registry.set_external_ip(ext_ip);
+                        }
                         let raw_interval = tracker_response.interval;
                         let all_peers = tracker_response.all_peers();
                         let peer_count = all_peers.len();

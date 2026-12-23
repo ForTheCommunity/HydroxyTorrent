@@ -161,5 +161,6 @@ async fn announce_to_addr(
         ipv4_peers,
         ipv6_peers,
         min_interval: 0,
+        external_ip: None,
     })
 }

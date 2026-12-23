@@ -503,6 +503,8 @@ pub struct TrackerResponse {
     pub min_interval: usize,
     pub ipv4_peers: Vec<Peer>,
     pub ipv6_peers: Vec<Peer>,
+    /// BEP 0024: External IP address reported by the tracker (`"external ip"`).
+    pub external_ip: Option<IpAddr>,
 }
 
 impl TrackerResponse {

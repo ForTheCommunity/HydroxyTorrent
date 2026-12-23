@@ -367,6 +367,7 @@ fn parse_ws_response(payload: &[u8]) -> Result<TrackerResponse, TrackerError> {
             min_interval,
             ipv4_peers,
             ipv6_peers,
+            external_ip: None,
         });
     }
 

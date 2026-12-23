@@ -23,6 +23,8 @@ pub struct StatsRegistry {
     dht_port: AtomicU16,
     dht_nodes: AtomicUsize,
     dht_good_nodes: AtomicUsize,
+    external_ip_v4: RwLock<Option<std::net::Ipv4Addr>>,
+    external_ip_v6: RwLock<Option<std::net::Ipv6Addr>>,
 }
 
 impl StatsRegistry {
@@ -44,6 +46,30 @@ impl StatsRegistry {
             self.dht_nodes.load(Ordering::Relaxed),
             self.dht_good_nodes.load(Ordering::Relaxed),
         )
+    }
+
+    /// Records the latest BEP 0024 external IPv4/IPv6 address reported by a tracker.
+    pub fn set_external_ip(&self, ip: IpAddr) {
+        match ip {
+            IpAddr::V4(v4) => {
+                if let Ok(mut guard) = self.external_ip_v4.write() {
+                    *guard = Some(v4);
+                }
+            }
+            IpAddr::V6(v6) => {
+                if let Ok(mut guard) = self.external_ip_v6.write() {
+                    *guard = Some(v6);
+                }
+            }
+        }
+    }
+
+    pub fn external_ip_v4(&self) -> Option<std::net::Ipv4Addr> {
+        self.external_ip_v4.read().ok().and_then(|g| *g)
+    }
+
+    pub fn external_ip_v6(&self) -> Option<std::net::Ipv6Addr> {
+        self.external_ip_v6.read().ok().and_then(|g| *g)
     }
 
     // called by a Torrent Task when it starts...
