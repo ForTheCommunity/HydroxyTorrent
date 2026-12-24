@@ -74,6 +74,8 @@ pub enum KRPCMessage {
     Response {
         transaction_id: Vec<u8>,
         response: ResponsePayload,
+        /// BEP 0042: Optional compact requester IP+port (`"ip"` in top-level KRPC dict).
+        requester_ip: Option<SocketAddr>,
     },
     Error {
         transaction_id: Vec<u8>,
@@ -211,8 +213,18 @@ impl KRPCMessage {
                 map.insert(b"a".to_vec(), BencodedValue::Dictionary(args));
             }
 
-            KRPCMessage::Response { response, .. } => {
+            KRPCMessage::Response {
+                response,
+                requester_ip,
+                ..
+            } => {
                 map.insert(b"y".to_vec(), BencodedValue::String(b"r".to_vec()));
+                if let Some(ip) = requester_ip {
+                    map.insert(
+                        b"ip".to_vec(),
+                        BencodedValue::String(compact_peer_encode(ip)),
+                    );
+                }
                 let mut res = BTreeMap::new();
 
                 match response {
@@ -484,9 +496,15 @@ impl KRPCMessage {
                     ResponsePayload::Ping { id }
                 };
 
+                let requester_ip = dict.get(b"ip".as_slice()).and_then(|v| match v {
+                    BencodedValue::String(s) => compact_peer_decode(s),
+                    _ => None,
+                });
+
                 Ok(KRPCMessage::Response {
                     transaction_id,
                     response,
+                    requester_ip,
                 })
             }
 
@@ -562,6 +580,10 @@ mod tests {
         let resp = KRPCMessage::Response {
             transaction_id: b"aa".to_vec(),
             response: ResponsePayload::Ping { id: [2u8; 20] },
+            requester_ip: Some(SocketAddr::V4(SocketAddrV4::new(
+                Ipv4Addr::new(203, 0, 113, 10),
+                6881,
+            ))),
         };
         let encoded_resp = resp.to_bytes();
         let decoded_resp = KRPCMessage::from_bytes(&encoded_resp).unwrap();
@@ -621,6 +643,7 @@ mod tests {
                     SocketAddrV6::new(v6_ip, 6881, 0, 0),
                 )],
             },
+            requester_ip: None,
         };
         let encoded_resp = resp.to_bytes();
         let decoded_resp = KRPCMessage::from_bytes(&encoded_resp).unwrap();
@@ -641,6 +664,7 @@ mod tests {
                     SocketAddrV6::new(v6_ip, 9999, 0, 0),
                 )],
             },
+            requester_ip: None,
         };
         let gp_bytes = gp_resp.to_bytes();
         let gp_decoded = KRPCMessage::from_bytes(&gp_bytes).unwrap();

@@ -88,6 +88,7 @@ Fast, keyboard-driven terminal interface for controlling a Hydroxy Daemon locall
 | **[BEP 0024](https://www.bittorrent.org/beps/bep_0024.html)** | Tracker Returns External IP |
 | **[BEP 0027](https://www.bittorrent.org/beps/bep_0027.html)** | Private Torrents |
 | **[BEP 0032](https://www.bittorrent.org/beps/bep_0032.html)** | IPv6 Extension for DHT |
+| **[BEP 0042](https://www.bittorrent.org/beps/bep_0042.html)** | DHT Security extension |
 | **[BEP 0043](https://www.bittorrent.org/beps/bep_0043.html)** | Read-only DHT Nodes |
 | **[BEP 0047](https://www.bittorrent.org/beps/bep_0047.html)** | Padding Files & Extended File Attributes |
 | **[BEP 0048](https://www.bittorrent.org/beps/bep_0048.html)** | Tracker Protocol Extension: Scrape |

@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
-    net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6},
     sync::{
         Arc,
         atomic::{AtomicU32, Ordering},
@@ -16,7 +16,10 @@ use tracing::{debug, info, trace, warn};
 
 use crate::{
     errors::DHTError,
-    id::{NodeId, NodeInfo, compare_distance, generate_random_id},
+    id::{
+        NodeId, NodeInfo, compare_distance, generate_bep42_node_id, generate_random_id,
+        is_bep42_exempt_ip, is_valid_bep42_node_id,
+    },
     krpc::{KRPCMessage, QueryPayload, ResponsePayload, WantFlags},
     routing::RoutingTable,
     storage::PeerStorage,
@@ -50,6 +53,9 @@ pub struct DHTConfig {
     /// BEP 0043: Advertise `"ro": 1` on outgoing queries so remote nodes do not
     /// add this node to their routing tables (defaults to `true` on mobile platforms).
     pub read_only: bool,
+    /// BEP 0042: Enforce CRC32C IP-bound DHT Node ID verification for public peers
+    /// and regenerate local Node ID once our external IP is confirmed.
+    pub enforce_bep42: bool,
     pub local_id: Option<NodeId>,
     pub bootstrap_routers: Vec<String>,
     pub query_timeout: Duration,
@@ -62,6 +68,7 @@ impl Default for DHTConfig {
             bind_addr_v6: None,
             enable_ipv6: true,
             read_only: cfg!(any(target_os = "android", target_os = "ios")),
+            enforce_bep42: true,
             local_id: None,
             bootstrap_routers: DEFAULT_BOOTSTRAP_ROUTERS
                 .iter()
@@ -79,7 +86,7 @@ pub struct DHTNode {
 }
 
 pub struct DHTInner {
-    local_id: NodeId,
+    local_id: std::sync::RwLock<NodeId>,
     socket_v4: Option<Arc<UdpSocket>>,
     socket_v6: Option<Arc<UdpSocket>>,
     v6_is_dual_stack: bool,
@@ -88,6 +95,7 @@ pub struct DHTInner {
     token_manager: RwLock<TokenManager>,
     peer_storage: RwLock<PeerStorage>,
     pending_queries: Mutex<HashMap<Vec<u8>, (oneshot::Sender<KRPCMessage>, Instant)>>,
+    external_ip_votes: Mutex<HashMap<IpAddr, usize>>,
     tx_counter: AtomicU32,
     config: DHTConfig,
 }
@@ -160,7 +168,7 @@ impl DHTNode {
         }
 
         let inner = Arc::new(DHTInner {
-            local_id,
+            local_id: std::sync::RwLock::new(local_id),
             socket_v4: socket_v4.clone(),
             socket_v6: socket_v6.clone(),
             v6_is_dual_stack,
@@ -169,6 +177,7 @@ impl DHTNode {
             token_manager: RwLock::new(TokenManager::new()),
             peer_storage: RwLock::new(PeerStorage::new()),
             pending_queries: Mutex::new(HashMap::new()),
+            external_ip_votes: Mutex::new(HashMap::new()),
             tx_counter: AtomicU32::new(1),
             config: config.clone(),
         });
@@ -359,7 +368,7 @@ impl DHTNode {
 
 impl DHTHandle {
     pub fn local_id(&self) -> NodeId {
-        self.inner.local_id
+        self.inner.current_local_id()
     }
 
     pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
@@ -382,7 +391,7 @@ impl DHTHandle {
     /// Perform a ping query to a target IPv4 or IPv6 DHT node.
     pub async fn ping(&self, target: SocketAddr) -> Result<NodeId, DHTError> {
         let query = QueryPayload::Ping {
-            id: self.inner.local_id,
+            id: self.inner.current_local_id(),
         };
         let resp = self.send_query(target, query).await?;
         match resp {
@@ -399,7 +408,7 @@ impl DHTHandle {
         want: WantFlags,
     ) -> Result<(Vec<NodeInfo>, Vec<NodeInfo>), DHTError> {
         let query = QueryPayload::FindNode {
-            id: self.inner.local_id,
+            id: self.inner.current_local_id(),
             target: target_id,
             want,
         };
@@ -454,7 +463,14 @@ impl DHTHandle {
         let res = tokio::time::timeout(self.inner.config.query_timeout, rx).await;
 
         match res {
-            Ok(Ok(KRPCMessage::Response { response, .. })) => {
+            Ok(Ok(KRPCMessage::Response {
+                response,
+                requester_ip,
+                ..
+            })) => {
+                if let Some(reported) = requester_ip {
+                    self.inner.observe_external_ip(reported.ip()).await;
+                }
                 let node_id = match &response {
                     ResponsePayload::Ping { id } => *id,
                     ResponsePayload::FindNode { id, .. } => *id,
@@ -514,7 +530,7 @@ impl DHTHandle {
             router_addrs.len()
         );
 
-        let my_id = self.inner.local_id;
+        let my_id = self.inner.current_local_id();
         let want = self.inner.default_want_flags();
         let mut boot_tasks = Vec::with_capacity(router_addrs.len());
         for addr in router_addrs {
@@ -615,7 +631,7 @@ impl DHTHandle {
             for res in results {
                 if let Ok((nodes4, nodes6)) = res {
                     for node in nodes4.into_iter().chain(nodes6.into_iter()) {
-                        if node.id == self.inner.local_id {
+                        if node.id == self.inner.current_local_id() {
                             continue;
                         }
                         self.inner.inject_discovered_node(node).await;
@@ -710,7 +726,7 @@ impl DHTHandle {
             for node in to_query {
                 queried.insert(node.addr);
                 let h = self.clone();
-                let my_id = self.inner.local_id;
+                let my_id = self.inner.current_local_id();
                 tasks.push(async move {
                     let q = QueryPayload::GetPeers {
                         id: my_id,
@@ -743,7 +759,7 @@ impl DHTHandle {
                     }
 
                     for closer_node in nodes.into_iter().chain(nodes6.into_iter()) {
-                        if closer_node.id == self.inner.local_id {
+                        if closer_node.id == self.inner.current_local_id() {
                             continue;
                         }
                         self.inner.inject_discovered_node(closer_node).await;
@@ -776,7 +792,7 @@ impl DHTHandle {
 
         for (node, token) in nodes_with_tokens {
             let h = self.clone();
-            let my_id = self.inner.local_id;
+            let my_id = self.inner.current_local_id();
             tasks.push(async move {
                 let query = QueryPayload::AnnouncePeer {
                     id: my_id,
@@ -881,8 +897,50 @@ impl DHTInner {
         }
     }
 
+    fn current_local_id(&self) -> NodeId {
+        *self.local_id.read().unwrap()
+    }
+
+    /// BEP 0042: Tallies external IP votes from KRPC `"ip"` responses; once 3 votes
+    /// agree on a public IP and our current Node ID does not match it, regenerates
+    /// our Node ID to be BEP 0042 compliant for that IP.
+    async fn observe_external_ip(&self, ip: IpAddr) {
+        if !self.config.enforce_bep42 || self.config.local_id.is_some() || is_bep42_exempt_ip(ip) {
+            return;
+        }
+        let votes = {
+            let mut map = self.external_ip_votes.lock().await;
+            if map.len() > 64 {
+                map.clear();
+            }
+            let entry = map.entry(ip).or_insert(0);
+            *entry = entry.saturating_add(1);
+            *entry
+        };
+        if votes >= 3 {
+            let current = self.current_local_id();
+            if !is_valid_bep42_node_id(&current, ip) {
+                let new_id = generate_bep42_node_id(ip);
+                *self.local_id.write().unwrap() = new_id;
+                info!(
+                    "BEP 0042: Updated DHT Node ID to {:02x?}... for external IP {}",
+                    &new_id[..4],
+                    ip
+                );
+            }
+        }
+    }
+
     async fn inject_discovered_node(&self, node: NodeInfo) {
-        if node.id == self.local_id {
+        if node.id == self.current_local_id() {
+            return;
+        }
+        if self.config.enforce_bep42 && !is_valid_bep42_node_id(&node.id, node.addr.ip()) {
+            trace!(
+                "BEP 0042: Rejected non-compliant DHT node {:02x?}... from {}",
+                &node.id[..4],
+                node.addr
+            );
             return;
         }
         if node.addr.is_ipv6() {
@@ -895,6 +953,9 @@ impl DHTInner {
     }
 
     async fn record_node_success(&self, id: &NodeId, addr: SocketAddr) {
+        if self.config.enforce_bep42 && !is_valid_bep42_node_id(id, addr.ip()) {
+            return;
+        }
         if addr.is_ipv6() {
             self.routing_table_v6.write().await.record_success(id, addr);
         } else {
@@ -930,10 +991,12 @@ impl DHTInner {
                 .await;
         }
 
+        let local_id = self.current_local_id();
         let res_msg = match query {
             QueryPayload::Ping { .. } => KRPCMessage::Response {
                 transaction_id: tx_id,
-                response: ResponsePayload::Ping { id: self.local_id },
+                response: ResponsePayload::Ping { id: local_id },
+                requester_ip: Some(from),
             },
 
             QueryPayload::FindNode { target, want, .. } => {
@@ -952,10 +1015,11 @@ impl DHTInner {
                 KRPCMessage::Response {
                     transaction_id: tx_id,
                     response: ResponsePayload::FindNode {
-                        id: self.local_id,
+                        id: local_id,
                         nodes,
                         nodes6,
                     },
+                    requester_ip: Some(from),
                 }
             }
             QueryPayload::GetPeers {
@@ -994,12 +1058,13 @@ impl DHTInner {
                 KRPCMessage::Response {
                     transaction_id: tx_id,
                     response: ResponsePayload::GetPeers {
-                        id: self.local_id,
+                        id: local_id,
                         token,
                         peers,
                         nodes,
                         nodes6,
                     },
+                    requester_ip: Some(from),
                 }
             }
             QueryPayload::AnnouncePeer {
@@ -1037,7 +1102,8 @@ impl DHTInner {
 
                     KRPCMessage::Response {
                         transaction_id: tx_id,
-                        response: ResponsePayload::AnnouncePeer { id: self.local_id },
+                        response: ResponsePayload::AnnouncePeer { id: local_id },
+                        requester_ip: Some(from),
                     }
                 }
             }
