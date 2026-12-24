@@ -17,6 +17,7 @@ pub mod log_broadcast;
 pub mod lpd;
 mod manager;
 pub mod peer_listener;
+pub mod peer_priority;
 mod peer_worker;
 pub mod pex;
 mod piece_allocator;

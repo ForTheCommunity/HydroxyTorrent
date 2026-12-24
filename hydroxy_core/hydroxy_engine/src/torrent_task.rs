@@ -527,6 +527,7 @@ impl TorrentTask {
                 Some(new_peers) = new_peer_rx.recv() => {
                     let now = std::time::Instant::now();
                     failed_peers.retain(|_, ts| now.duration_since(*ts) < FAILED_PEER_COOLDOWN);
+                    let mut added_any = false;
                     for peer in new_peers {
                         if peer_pool.len() >= MAX_PEER_POOL_SIZE {
                             break;
@@ -545,7 +546,16 @@ impl TorrentTask {
                                 ip_addr: addr,
                                 port: peer.port,
                             });
+                            added_any = true;
                         }
+                    }
+                    if added_any {
+                        crate::peer_priority::sort_peer_pool(
+                            &mut peer_pool,
+                            self.stats_registry.external_ip_v4(),
+                            self.stats_registry.external_ip_v6(),
+                            self.listen_port,
+                        );
                     }
                     if !is_paused {
                         while let Some(p) = peer_pool.pop_front() {
@@ -2466,6 +2476,7 @@ impl TorrentTask {
                         let now = std::time::Instant::now();
                         failed_peers.retain(|_, ts| now.duration_since(*ts) < FAILED_PEER_COOLDOWN);
                         let connected = connected_peers.lock().await;
+                        let mut added_any = false;
                         for peer in new_peers {
                             if peer_pool.len() >= MAX_PEER_POOL_SIZE {
                                 break;
@@ -2485,7 +2496,16 @@ impl TorrentTask {
                                     ip_addr: peer_addr,
                                     port: peer.port,
                                 });
+                                added_any = true;
                             }
+                        }
+                        if added_any {
+                            crate::peer_priority::sort_peer_pool(
+                                &mut peer_pool,
+                                self.stats_registry.external_ip_v4(),
+                                self.stats_registry.external_ip_v6(),
+                                self.listen_port,
+                            );
                         }
                     }
 
