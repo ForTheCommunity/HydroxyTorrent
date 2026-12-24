@@ -106,12 +106,14 @@ The following BEPs are planned or currently in research for future releases:
 |:---|:---|:---|
 | **MSE / PE** | Message Stream Encryption / Protocol Encryption | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0016](https://www.bittorrent.org/beps/bep_0016.html)** | Superseeding | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
+| **[BEP 0017](https://www.bittorrent.org/beps/bep_0017.html)** | HTTP Seeding (Hoffman-style) | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0029](https://www.bittorrent.org/beps/bep_0029.html)** | Micro Transport Protocol (uTP) | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
+| **[BEP 0041](https://www.bittorrent.org/beps/bep_0041.html)** | UDP Tracker Protocol Extensions | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
+| **[BEP 0044](https://www.bittorrent.org/beps/bep_0044.html)** | Storing Arbitrary Data in the DHT | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
+| **[BEP 0045](https://www.bittorrent.org/beps/bep_0045.html)** | Multiple-address Operation for the BitTorrent DHT | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
+| **[BEP 0051](https://www.bittorrent.org/beps/bep_0051.html)** | DHT Infohash Indexing | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0052](https://www.bittorrent.org/beps/bep_0052.html)** | BitTorrent v2 | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0055](https://www.bittorrent.org/beps/bep_0055.html)** | Holepunching Extension | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
-
----
-
 
 ---
 
