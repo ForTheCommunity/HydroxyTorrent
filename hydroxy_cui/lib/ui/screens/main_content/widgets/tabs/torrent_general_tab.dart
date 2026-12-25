@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:hydroxy_cui/configs/converter.dart';
 import 'package:hydroxy_cui/configs/extensions.dart';
@@ -13,6 +15,13 @@ class TorrentGeneralTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
+    final pieceLength = torrent.totalPiecesCount > 0
+        ? (torrent.sizeBytes / torrent.totalPiecesCount).round()
+        : 0;
+    final remainingBytes = math.max(
+      0,
+      torrent.sizeBytes - torrent.downloadedBytes,
+    );
 
     return SingleChildScrollView(
       child: Column(
@@ -53,6 +62,35 @@ class TorrentGeneralTab extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const SizedBox(width: 80),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '${formatBytesDynamic(torrent.downloadedBytes.toString())} of ${formatBytesDynamic(torrent.size)}',
+                      style: TextStyle(
+                        color: colors.tableSecondaryTextColor,
+                        fontSize: 11,
+                      ),
+                    ),
+                    Text(
+                      torrent.progressValue >= 1.0
+                          ? 'Completed'
+                          : '${formatBytesDynamic(remainingBytes.toString())} left',
+                      style: TextStyle(
+                        color: colors.tableSecondaryTextColor,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 10),
 
           // Horizontal Piece Map Section
@@ -72,14 +110,31 @@ class TorrentGeneralTab extends StatelessWidget {
               Expanded(
                 child: TorrentPieceMap(
                   infoHash: torrent.infoHash,
-                  totalPieces: int.tryParse(torrent.totalPieces) ?? 0,
-                  completedPieces: int.tryParse(torrent.completedPieces) ?? 0,
+                  totalPieces: torrent.totalPiecesCount,
+                  completedPieces: torrent.completedPiecesCount,
                   height: 16,
                   showStats: true,
                 ),
               ),
             ],
           ),
+          if (pieceLength > 0) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const SizedBox(width: 80),
+                Expanded(
+                  child: Text(
+                    'Piece size: ${formatBytesDynamic(pieceLength.toString())}  •  ${torrent.totalPieces} total pieces',
+                    style: TextStyle(
+                      color: colors.tableSecondaryTextColor,
+                      fontSize: 10.5,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 16),
 
           // Transfer Section
@@ -152,6 +207,18 @@ class TorrentGeneralTab extends StatelessWidget {
               ),
             ],
           ),
+          Row(
+            children: [
+              Expanded(
+                child: _DetailRow(
+                  label: 'Data Remaining:',
+                  value: formatBytesDynamic(remainingBytes.toString()),
+                ),
+              ),
+              const Expanded(child: SizedBox()),
+              const Expanded(child: SizedBox()),
+            ],
+          ),
           const SizedBox(height: 14),
 
           // Information Section
@@ -167,9 +234,44 @@ class TorrentGeneralTab extends StatelessWidget {
           Row(
             children: [
               Expanded(
+                child: _DetailRow(label: 'Name:', value: torrent.name),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _DetailRow(
+                  label: 'Storage Target:',
+                  value: torrent.storage.isNotEmpty
+                      ? torrent.storage
+                      : 'default',
+                ),
+              ),
+              Expanded(
+                child: _DetailRow(
+                  label: 'Category:',
+                  value: torrent.category.isNotEmpty
+                      ? torrent.category
+                      : 'None (Uncategorized)',
+                ),
+              ),
+              Expanded(
                 child: _DetailRow(
                   label: 'Total Size:',
                   value: formatBytesDynamic(torrent.size),
+                ),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _DetailRow(
+                  label: 'Piece Size:',
+                  value: pieceLength > 0
+                      ? formatBytesDynamic(pieceLength.toString())
+                      : '—',
                 ),
               ),
               Expanded(
@@ -182,33 +284,6 @@ class TorrentGeneralTab extends StatelessWidget {
                 child: _DetailRow(
                   label: 'Total Pieces:',
                   value: torrent.totalPieces,
-                ),
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: _DetailRow(label: 'Name:', value: torrent.name),
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: _DetailRow(
-                  label: 'Category:',
-                  value: torrent.category.isNotEmpty
-                      ? torrent.category
-                      : 'None (Uncategorized)',
-                ),
-              ),
-              Expanded(
-                child: _DetailRow(
-                  label: 'Storage:',
-                  value: torrent.storage.isNotEmpty
-                      ? torrent.storage
-                      : 'default',
                 ),
               ),
             ],
