@@ -22,6 +22,7 @@ use tracing::{info, warn};
 use crate::{
     control::{TorrentCommand, TorrentControlRegistry},
     errors::EngineError,
+    limitations::{BandwidthLimits, EngineLimits, TorrentLimits},
     lpd::LPDHandle,
     peer_listener::{InboundConnection, InboundTorrentRegistry},
     peer_worker::{PeerState, PeerWorker},
@@ -37,7 +38,6 @@ use crate::{
     },
 };
 
-const MAX_CONNECTED_PEERS_PER_TORRENT: usize = 50;
 const MAX_PEER_POOL_SIZE: usize = 500;
 const MAX_FAILED_PEERS_CACHE: usize = 1000;
 const FAILED_PEER_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(180);
@@ -74,6 +74,7 @@ pub struct TorrentTask {
     pub listen_port: u16,
     pub inbound_registry: Arc<InboundTorrentRegistry>,
     pub queue_manager: Arc<DownloadQueueManager>,
+    pub limits: Arc<EngineLimits>,
     pub dht_handle: Option<DHTHandle>,
     pub lpd_handle: Option<LPDHandle>,
 }
@@ -198,13 +199,18 @@ impl TorrentTask {
              dht_handle: &Option<DHTHandle>,
              info_hash_sha1: &str|
              -> bool {
-                if connected_peers.len() >= MAX_CONNECTED_PEERS_PER_TORRENT {
-                    return false;
-                }
                 let key = (peer.ip_addr, peer.port);
-                if !connected_peers.insert(key) {
+                if connected_peers.contains(&key) {
                     return true;
                 }
+                let Some(peer_permit) = self
+                    .limits
+                    .peer_limiter
+                    .try_acquire(connected_peers.len(), None)
+                else {
+                    return false;
+                };
+                connected_peers.insert(key);
                 let session = crate::ut_metadata::MetadataPeerSession {
                     ip_addr: peer.ip_addr,
                     port: peer.port,
@@ -218,6 +224,7 @@ impl TorrentTask {
                     dht_handle: dht_handle.clone(),
                 };
                 worker_set.spawn(async move {
+                    let _peer_permit = peer_permit;
                     let res = session.start_outbound().await;
                     (peer.ip_addr, peer.port, res)
                 });
@@ -453,6 +460,7 @@ impl TorrentTask {
                             persist_magnet_stub(&magnet_stub_path, spec.to_file_content()).await;
                         }
                         TorrentCommand::SetFilePriorities(_) => {}
+                        TorrentCommand::SetLimits { .. } => {}
                         TorrentCommand::Reannounce => {
                             if !is_paused {
                                 if let Some(ref lpd) = self.lpd_handle {
@@ -495,32 +503,40 @@ impl TorrentTask {
                     }
                 }
                 Some(inbound) = inbound_rx.recv() => {
-                    if !is_paused && connected_peers.len() < MAX_CONNECTED_PEERS_PER_TORRENT {
+                    if !is_paused {
                         let ip = Peer::normalize_ip(inbound.peer_ip);
                         let key = (ip, inbound.peer_port);
-                        if connected_peers.insert(key) {
-                            let session = crate::ut_metadata::MetadataPeerSession {
-                                ip_addr: ip,
-                                port: inbound.peer_port,
-                                info_hash,
-                                info_hash_sha1: info_hash_sha1.clone(),
-                                session_peer_id,
-                                collector: Arc::clone(&collector),
-                                stats_registry: Arc::clone(&self.stats_registry),
-                                connected_peer_ids: Arc::clone(&connected_peer_ids),
-                                peer_tx: new_peer_tx.clone(),
-                                dht_handle: self.dht_handle.clone(),
-                            };
-                            let port = inbound.peer_port;
-                            let stream = inbound.stream;
-                            let remote_id = inbound.remote_peer_id;
-                            let ext = inbound.supports_extensions;
-                            let dht = inbound.supports_dht;
-                            let fast = inbound.supports_fast;
-                            worker_set.spawn(async move {
-                                let res = session.start_inbound(stream, remote_id, ext, dht, fast).await;
-                                (ip, port, res)
-                            });
+                        if !connected_peers.contains(&key) {
+                            if let Some(peer_permit) = self
+                                .limits
+                                .peer_limiter
+                                .try_acquire(connected_peers.len(), None)
+                            {
+                                connected_peers.insert(key);
+                                let session = crate::ut_metadata::MetadataPeerSession {
+                                    ip_addr: ip,
+                                    port: inbound.peer_port,
+                                    info_hash,
+                                    info_hash_sha1: info_hash_sha1.clone(),
+                                    session_peer_id,
+                                    collector: Arc::clone(&collector),
+                                    stats_registry: Arc::clone(&self.stats_registry),
+                                    connected_peer_ids: Arc::clone(&connected_peer_ids),
+                                    peer_tx: new_peer_tx.clone(),
+                                    dht_handle: self.dht_handle.clone(),
+                                };
+                                let port = inbound.peer_port;
+                                let stream = inbound.stream;
+                                let remote_id = inbound.remote_peer_id;
+                                let ext = inbound.supports_extensions;
+                                let dht = inbound.supports_dht;
+                                let fast = inbound.supports_fast;
+                                worker_set.spawn(async move {
+                                    let _peer_permit = peer_permit;
+                                    let res = session.start_inbound(stream, remote_id, ext, dht, fast).await;
+                                    (ip, port, res)
+                                });
+                            }
                         }
                     }
                 }
@@ -732,6 +748,9 @@ impl TorrentTask {
                     total_uploaded: 0,
                     paused: 0,
                     sequential: 0,
+                    max_download_speed_kbps: 0,
+                    max_upload_speed_kbps: 0,
+                    max_peers: 0,
                     pieces: vec![0; bitfield_len],
                     file_priority: Vec::new(),
                     trackers: torrent_info.announce_list.clone(),
@@ -1057,6 +1076,18 @@ impl TorrentTask {
 
         self.stats_registry
             .set_sequential(&info_hash_sha1, is_sequential);
+        self.stats_registry.set_limits(
+            &info_hash_sha1,
+            hot_state.max_download_speed_kbps,
+            hot_state.max_upload_speed_kbps,
+            hot_state.max_peers,
+        );
+        let torrent_limits = TorrentLimits::new(
+            Arc::clone(&self.limits),
+            hot_state.max_download_speed_kbps,
+            hot_state.max_upload_speed_kbps,
+            hot_state.max_peers,
+        );
 
         let all_done = piece_allocator.lock().await.all_complete();
         if all_done && is_in_temp {
@@ -1099,19 +1130,30 @@ impl TorrentTask {
             }
         }
         let mut has_download_slot = false;
+        let mut has_upload_slot = false;
         let is_active_for_announce = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (_, mut upload_slot_rx) = mpsc::channel::<()>(1);
 
-        let (mut slot_rx, is_active_now) = if all_done {
-            info!(
-                target: "major",
-                "Torrent complete and seeding: ({})",
-                info_hash_sha1
-            );
-            self.stats_registry
-                .set_status(&info_hash_sha1, Some("seeding".to_string()));
-            is_active_for_announce.store(true, std::sync::atomic::Ordering::Relaxed);
-            let (_, rx) = mpsc::channel(1);
-            (rx, false)
+        let (mut slot_rx, is_active_now) = if all_done && !is_paused {
+            let (active, rx) = self.queue_manager.acquire_upload_slot(info_hash).await;
+            upload_slot_rx = rx;
+            if active {
+                has_upload_slot = true;
+                info!(
+                    target: "major",
+                    "Torrent complete and seeding: ({})",
+                    info_hash_sha1
+                );
+                self.stats_registry
+                    .set_status(&info_hash_sha1, Some("seeding".to_string()));
+                is_active_for_announce.store(true, std::sync::atomic::Ordering::Relaxed);
+            } else {
+                has_upload_slot = false;
+                self.stats_registry
+                    .set_status(&info_hash_sha1, Some("completed".to_string()));
+            }
+            let (_, dl_rx) = mpsc::channel(1);
+            (dl_rx, active)
         } else if is_paused {
             self.stats_registry
                 .set_status(&info_hash_sha1, Some("paused".to_string()));
@@ -1158,6 +1200,7 @@ impl TorrentTask {
 
         // Worker supervision via JoinSet
         let mut worker_set: JoinSet<(IpAddr, u16, Result<(), EngineError>)> = JoinSet::new();
+        let mut worker_handles: HashMap<(IpAddr, u16), tokio::task::AbortHandle> = HashMap::new();
         let mut webseed_set: JoinSet<()> = JoinSet::new();
 
         // Queue of discovered peers waiting for an open connection slot
@@ -1193,11 +1236,12 @@ impl TorrentTask {
                 &torrent_state,
                 &self.stats_registry,
                 have_tx.clone(),
+                torrent_limits.download_bandwidth(),
             );
         }
 
         // Announce to all trackers concurrently in parallel, streaming peers as each tracker responds
-        if !is_paused && (all_done || is_active_now) && !trackers.is_empty() {
+        if !is_paused && is_active_now && !trackers.is_empty() {
             let init_trackers = trackers.clone();
             let init_stats = Arc::clone(&self.stats_registry);
             let init_hash_sha1 = info_hash_sha1.clone();
@@ -1475,18 +1519,107 @@ impl TorrentTask {
                             actual_bytes,
                         );
                         self.stats_registry.promote_choked_peers_for_seeding(&info_hash_sha1);
-                        let current_status = self.stats_registry.snapshot_torrent(&info_hash_sha1).and_then(|s| s.custom_status);
-                        if current_status.as_deref() != Some("seeding") {
-                            info!(
-                                target: "major",
-                                "Torrent download complete — now seeding ({})",
-                                info_hash_sha1
-                            );
-                            self.stats_registry.set_status(&info_hash_sha1, Some("seeding".to_string()));
+                        if !has_upload_slot {
+                            let (active, rx) = self.queue_manager.acquire_upload_slot(info_hash).await;
+                            upload_slot_rx = rx;
+                            if active {
+                                has_upload_slot = true;
+                                is_active_for_announce.store(true, std::sync::atomic::Ordering::Relaxed);
+                                info!(
+                                    target: "major",
+                                    "Torrent download complete — now seeding ({})",
+                                    info_hash_sha1
+                                );
+                                self.stats_registry.set_status(&info_hash_sha1, Some("seeding".to_string()));
+                            } else {
+                                has_upload_slot = false;
+                                is_active_for_announce.store(false, std::sync::atomic::Ordering::Relaxed);
+                                worker_set.shutdown().await;
+                                worker_handles.clear();
+                            connected_peers.lock().await.clear();
+                                connected_peer_ids.lock().await.clear();
+                                self.stats_registry.clear_peers(&info_hash_sha1);
+                                info!(
+                                    target: "major",
+                                    "Torrent download complete — queued for seeding ({})",
+                                    info_hash_sha1
+                                );
+                                self.stats_registry.set_status(&info_hash_sha1, Some("completed".to_string()));
+                            }
                         }
                     }
                 }
                 _ = stall_check_interval.tick() => {
+                    // Enforce updated peer cap (e.g., if global max_peers_per_torrent was lowered)
+                    Self::trim_excess_peers(
+                        &mut worker_handles,
+                        &connected_peers,
+                        &mut peer_pool,
+                        &self.stats_registry,
+                        &info_hash_sha1,
+                        torrent_limits.effective_max_peers(),
+                    )
+                    .await;
+
+                    // When downloading at peer capacity with untried candidates in `peer_pool`,
+                    // rotate out long-choked / 0 B/s peers so small `max_peers` limits (e.g. 1..5)
+                    // don't get stuck holding unproductive connections forever.
+                    if !is_paused && has_download_slot && !peer_pool.is_empty() {
+                        let is_done = piece_allocator.lock().await.all_complete();
+                        let cap = torrent_limits.effective_max_peers();
+                        if !is_done && cap > 0 && worker_handles.len() >= cap {
+                            let rotated = Self::rotate_unproductive_peers(
+                                &mut worker_handles,
+                                &connected_peers,
+                                &mut peer_pool,
+                                &self.stats_registry,
+                                &info_hash_sha1,
+                                cap,
+                            )
+                            .await;
+                            if rotated > 0 {
+                                while let Some(peer) = peer_pool.pop_front() {
+                                    match Self::spawn_worker_if_new(
+                                        &mut worker_set,
+                                        &mut worker_handles,
+                                        &connected_peers,
+                                        &connected_peer_ids,
+                                        &banned_peers,
+                                        &peer_failed_pieces,
+                                        peer.clone(),
+                                        info_hash,
+                                        session_peer_id,
+                                        total_pieces,
+                                        piece_length,
+                                        total_torrent_size,
+                                        &piece_hashes,
+                                        &raw_info_bytes,
+                                        &piece_allocator,
+                                        &file_map,
+                                        &parts_file,
+                                        &torrent_state,
+                                        &self.stats_registry,
+                                        have_tx.clone(),
+                                        new_peer_tx.clone(),
+                                        self.dht_handle.clone(),
+                                        is_private,
+                                        &torrent_limits,
+                                    )
+                                    .await
+                                    {
+                                        SpawnPeerOutcome::Spawned
+                                        | SpawnPeerOutcome::AlreadyConnected
+                                        | SpawnPeerOutcome::Banned => {}
+                                        SpawnPeerOutcome::AtCapacity => {
+                                            peer_pool.push_front(peer);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Periodically persist updated uploaded/downloaded byte totals to .hot_state (especially while seeding)
                     if let Some(snap) = self.stats_registry.snapshot_torrent(&info_hash_sha1) {
                         let mut state = torrent_state.lock().await;
@@ -1574,7 +1707,8 @@ impl TorrentTask {
                                                     lpd.unregister_swarm(&info_hash).await;
                                                 }
                                                 piece_allocator.lock().await.reset_in_progress();
-                                                connected_peers.lock().await.clear();
+                                                worker_handles.clear();
+                            connected_peers.lock().await.clear();
                                                 connected_peer_ids.lock().await.clear();
                                                 self.stats_registry.clear_peers(&info_hash_sha1);
 
@@ -1607,7 +1741,26 @@ impl TorrentTask {
                             if let Some(ref lpd) = self.lpd_handle {
                                 lpd.unregister_swarm(&info_hash).await;
                             }
+                            // Preserve known-good active peers at the front of `peer_pool` before
+                            // clearing connections so Resume reconnects to fast peers first.
+                            {
+                                let mut active_snaps = self.stats_registry.snapshot_peers(&info_hash_sha1);
+                                active_snaps.sort_by(|a, b| {
+                                    (a.download_speed + a.upload_speed)
+                                        .total_cmp(&(b.download_speed + b.upload_speed))
+                                });
+                                for p in active_snaps {
+                                    if p.download_speed > 0.0 || p.upload_speed > 0.0 {
+                                        peer_pool.retain(|x| !(x.ip_addr == p.ip_addr && x.port == p.port));
+                                        peer_pool.push_front(Peer {
+                                            ip_addr: p.ip_addr,
+                                            port: p.port,
+                                        });
+                                    }
+                                }
+                            }
                             piece_allocator.lock().await.reset_in_progress();
+                            worker_handles.clear();
                             connected_peers.lock().await.clear();
                             connected_peer_ids.lock().await.clear();
                             self.stats_registry.clear_peers(&info_hash_sha1);
@@ -1615,6 +1768,7 @@ impl TorrentTask {
                             peer_pool.shrink_to_fit();
                             self.inbound_registry.unregister(&info_hash).await;
                             self.queue_manager.release_download_slot(&info_hash).await;
+                            self.queue_manager.release_upload_slot(&info_hash).await;
                             if cmd == TorrentCommand::Shutdown {
                                 if let Some(snap) = self.stats_registry.snapshot_torrent(&info_hash_sha1) {
                                     let mut state = torrent_state.lock().await;
@@ -1629,17 +1783,38 @@ impl TorrentTask {
                             info!(target: "major", "Torrent paused: {}", info_hash_sha1);
                             is_paused = true;
                             has_download_slot = false;
+                            has_upload_slot = false;
                             is_stalled = false;
                             zero_speed_since = None;
                             low_speed_since = None;
                             is_active_for_announce.store(false, std::sync::atomic::Ordering::Relaxed);
                             self.queue_manager.release_download_slot(&info_hash).await;
+                            self.queue_manager.release_upload_slot(&info_hash).await;
                             worker_set.shutdown().await;
                             webseed_set.shutdown().await;
                             if let Some(ref lpd) = self.lpd_handle {
                                 lpd.unregister_swarm(&info_hash).await;
                             }
+                            // Preserve known-good active peers at the front of `peer_pool` before
+                            // clearing connections so Resume reconnects to fast peers first.
+                            {
+                                let mut active_snaps = self.stats_registry.snapshot_peers(&info_hash_sha1);
+                                active_snaps.sort_by(|a, b| {
+                                    (a.download_speed + a.upload_speed)
+                                        .total_cmp(&(b.download_speed + b.upload_speed))
+                                });
+                                for p in active_snaps {
+                                    if p.download_speed > 0.0 || p.upload_speed > 0.0 {
+                                        peer_pool.retain(|x| !(x.ip_addr == p.ip_addr && x.port == p.port));
+                                        peer_pool.push_front(Peer {
+                                            ip_addr: p.ip_addr,
+                                            port: p.port,
+                                        });
+                                    }
+                                }
+                            }
                             piece_allocator.lock().await.reset_in_progress();
+                            worker_handles.clear();
                             connected_peers.lock().await.clear();
                             connected_peer_ids.lock().await.clear();
                             self.stats_registry.clear_peers(&info_hash_sha1);
@@ -1687,6 +1862,89 @@ impl TorrentTask {
                             let mut state = torrent_state.lock().await;
                             state.sequential = if val { 1 } else { 0 };
                             let _ = TorrentState::save_state(state.clone()).await;
+                        }
+
+                        TorrentCommand::SetLimits {
+                            max_download_speed_kbps,
+                            max_upload_speed_kbps,
+                            max_peers,
+                        } => {
+                            info!(
+                                "Setting per-torrent limits for {}: dl={} KB/s, ul={} KB/s, max_peers={}",
+                                info_hash_sha1,
+                                max_download_speed_kbps,
+                                max_upload_speed_kbps,
+                                max_peers
+                            );
+                            torrent_limits.update(
+                                max_download_speed_kbps,
+                                max_upload_speed_kbps,
+                                max_peers,
+                            );
+                            self.stats_registry.set_limits(
+                                &info_hash_sha1,
+                                max_download_speed_kbps,
+                                max_upload_speed_kbps,
+                                max_peers,
+                            );
+                            let mut state = torrent_state.lock().await;
+                            state.max_download_speed_kbps = max_download_speed_kbps;
+                            state.max_upload_speed_kbps = max_upload_speed_kbps;
+                            state.max_peers = max_peers;
+                            let _ = TorrentState::save_state(state.clone()).await;
+                            drop(state);
+
+                            Self::trim_excess_peers(
+                                &mut worker_handles,
+                                &connected_peers,
+                                &mut peer_pool,
+                                &self.stats_registry,
+                                &info_hash_sha1,
+                                torrent_limits.effective_max_peers(),
+                            )
+                            .await;
+
+                            let can_connect = has_download_slot || has_upload_slot;
+                            if !is_paused && can_connect {
+                                while let Some(peer) = peer_pool.pop_front() {
+                                    match Self::spawn_worker_if_new(
+                                        &mut worker_set,
+                                        &mut worker_handles,
+                                        &connected_peers,
+                                        &connected_peer_ids,
+                                        &banned_peers,
+                                        &peer_failed_pieces,
+                                        peer.clone(),
+                                        info_hash,
+                                        session_peer_id,
+                                        total_pieces,
+                                        piece_length,
+                                        total_torrent_size,
+                                        &piece_hashes,
+                                        &raw_info_bytes,
+                                        &piece_allocator,
+                                        &file_map,
+                                        &parts_file,
+                                        &torrent_state,
+                                        &self.stats_registry,
+                                        have_tx.clone(),
+                                        new_peer_tx.clone(),
+                                        self.dht_handle.clone(),
+                                        is_private,
+                                        &torrent_limits,
+                                    )
+                                    .await
+                                    {
+                                        SpawnPeerOutcome::Spawned
+                                        | SpawnPeerOutcome::AlreadyConnected
+                                        | SpawnPeerOutcome::Banned => {}
+                                        SpawnPeerOutcome::AtCapacity => {
+                                            peer_pool.push_front(peer);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
                         }
 
 
@@ -1789,11 +2047,35 @@ impl TorrentTask {
                                         self.queue_manager.release_download_slot(&info_hash).await;
                                         has_download_slot = false;
                                     }
-                                    is_active_for_announce
-                                        .store(true, std::sync::atomic::Ordering::Relaxed);
-                                    self.stats_registry
-                                        .set_status(&info_hash_sha1, Some("seeding".to_string()));
+                                    if !has_upload_slot {
+                                        let (active, rx) =
+                                            self.queue_manager.acquire_upload_slot(info_hash).await;
+                                        upload_slot_rx = rx;
+                                        has_upload_slot = active;
+                                    }
+                                    if has_upload_slot {
+                                        is_active_for_announce
+                                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                                        self.stats_registry
+                                            .set_status(&info_hash_sha1, Some("seeding".to_string()));
+                                    } else {
+                                        is_active_for_announce
+                                            .store(false, std::sync::atomic::Ordering::Relaxed);
+                                        worker_set.shutdown().await;
+                                        worker_handles.clear();
+                            connected_peers.lock().await.clear();
+                                        connected_peer_ids.lock().await.clear();
+                                        self.stats_registry.clear_peers(&info_hash_sha1);
+                                        self.stats_registry.set_status(
+                                            &info_hash_sha1,
+                                            Some("completed".to_string()),
+                                        );
+                                    }
                                 } else if !has_download_slot {
+                                    if has_upload_slot {
+                                        self.queue_manager.release_upload_slot(&info_hash).await;
+                                        has_upload_slot = false;
+                                    }
                                     let (active, rx) =
                                         self.queue_manager.acquire_download_slot(info_hash).await;
                                     slot_rx = rx;
@@ -1842,8 +2124,17 @@ impl TorrentTask {
 
                             let all_done = piece_allocator.lock().await.all_complete();
                             if all_done {
-                                is_active_for_announce.store(true, std::sync::atomic::Ordering::Relaxed);
-                                self.stats_registry.set_status(&info_hash_sha1, Some("seeding".to_string()));
+                                let (active, rx) = self.queue_manager.acquire_upload_slot(info_hash).await;
+                                upload_slot_rx = rx;
+                                if active {
+                                    has_upload_slot = true;
+                                    is_active_for_announce.store(true, std::sync::atomic::Ordering::Relaxed);
+                                    self.stats_registry.set_status(&info_hash_sha1, Some("seeding".to_string()));
+                                } else {
+                                    has_upload_slot = false;
+                                    is_active_for_announce.store(false, std::sync::atomic::Ordering::Relaxed);
+                                    self.stats_registry.set_status(&info_hash_sha1, Some("completed".to_string()));
+                                }
                             } else {
                                 let (active, rx) = self.queue_manager.acquire_download_slot(info_hash).await;
                                 slot_rx = rx;
@@ -1858,7 +2149,7 @@ impl TorrentTask {
                                 }
                             }
 
-                            let can_run = has_download_slot || all_done;
+                            let can_run = has_download_slot || has_upload_slot;
                             if can_run {
                                 if !is_private {
                                     if let Some(ref lpd) = self.lpd_handle {
@@ -1888,11 +2179,13 @@ impl TorrentTask {
                                         &torrent_state,
                                         &self.stats_registry,
                                         have_tx.clone(),
+                                        torrent_limits.download_bandwidth(),
                                     );
                                 }
                                 while let Some(peer) = peer_pool.pop_front() {
                                     match Self::spawn_worker_if_new(
                                         &mut worker_set,
+                                        &mut worker_handles,
                                         &connected_peers,
                                         &connected_peer_ids,
                                         &banned_peers,
@@ -1914,6 +2207,7 @@ impl TorrentTask {
                                         new_peer_tx.clone(),
                                         self.dht_handle.clone(),
                                         is_private,
+                                        &torrent_limits,
                                     )
                                     .await
                                     {
@@ -1927,7 +2221,11 @@ impl TorrentTask {
                                     }
                                 }
 
-                                if worker_set.len() < MAX_CONNECTED_PEERS_PER_TORRENT / 2 {
+                                let half_peer_cap = {
+                                    let cap = torrent_limits.effective_max_peers();
+                                    if cap == 0 { 25 } else { (cap / 2).max(1) }
+                                };
+                                if worker_set.len() < half_peer_cap {
                                     if !trackers.is_empty() {
                                         let (dl, rem) = {
                                             let alloc = piece_allocator.lock().await;
@@ -1986,7 +2284,26 @@ impl TorrentTask {
                             info!(target: "major", "Force recheck initiated for: {}", info_hash_sha1);
                             worker_set.shutdown().await;
                             webseed_set.shutdown().await;
+                            // Preserve known-good active peers at the front of `peer_pool` before
+                            // clearing connections so Resume reconnects to fast peers first.
+                            {
+                                let mut active_snaps = self.stats_registry.snapshot_peers(&info_hash_sha1);
+                                active_snaps.sort_by(|a, b| {
+                                    (a.download_speed + a.upload_speed)
+                                        .total_cmp(&(b.download_speed + b.upload_speed))
+                                });
+                                for p in active_snaps {
+                                    if p.download_speed > 0.0 || p.upload_speed > 0.0 {
+                                        peer_pool.retain(|x| !(x.ip_addr == p.ip_addr && x.port == p.port));
+                                        peer_pool.push_front(Peer {
+                                            ip_addr: p.ip_addr,
+                                            port: p.port,
+                                        });
+                                    }
+                                }
+                            }
                             piece_allocator.lock().await.reset_in_progress();
+                            worker_handles.clear();
                             connected_peers.lock().await.clear();
                             connected_peer_ids.lock().await.clear();
                             self.stats_registry.clear_peers(&info_hash_sha1);
@@ -2102,17 +2419,38 @@ impl TorrentTask {
                                     has_download_slot = false;
                                     self.queue_manager.release_download_slot(&info_hash).await;
                                 }
-                                is_active_for_announce.store(true, std::sync::atomic::Ordering::Relaxed);
-                                self.stats_registry.set_status(&info_hash_sha1, Some("seeding".to_string()));
+                                if !is_paused {
+                                    let (active, rx) = self.queue_manager.acquire_upload_slot(info_hash).await;
+                                    upload_slot_rx = rx;
+                                    if active {
+                                        has_upload_slot = true;
+                                        is_active_for_announce.store(true, std::sync::atomic::Ordering::Relaxed);
+                                        self.stats_registry.set_status(&info_hash_sha1, Some("seeding".to_string()));
+                                    } else {
+                                        has_upload_slot = false;
+                                        is_active_for_announce.store(false, std::sync::atomic::Ordering::Relaxed);
+                                        self.stats_registry.set_status(&info_hash_sha1, Some("completed".to_string()));
+                                    }
+                                } else {
+                                    self.stats_registry.set_status(&info_hash_sha1, Some("paused".to_string()));
+                                }
                             } else if is_paused {
+                                if has_upload_slot {
+                                    has_upload_slot = false;
+                                    self.queue_manager.release_upload_slot(&info_hash).await;
+                                }
                                 self.stats_registry.set_status(&info_hash_sha1, Some("paused".to_string()));
                             } else if has_download_slot {
                                 self.stats_registry.set_status(&info_hash_sha1, None);
                             } else {
+                                if has_upload_slot {
+                                    has_upload_slot = false;
+                                    self.queue_manager.release_upload_slot(&info_hash).await;
+                                }
                                 self.stats_registry.set_status(&info_hash_sha1, Some("queued".to_string()));
                             }
 
-                            let can_run = has_download_slot || all_done;
+                            let can_run = has_download_slot || has_upload_slot;
                             if !is_paused && can_run {
                                 if !is_private {
                                     if let Some(ref lpd) = self.lpd_handle {
@@ -2145,11 +2483,13 @@ impl TorrentTask {
                                         &torrent_state,
                                         &self.stats_registry,
                                         have_tx.clone(),
+                                        torrent_limits.download_bandwidth(),
                                     );
                                 }
                                 while let Some(peer) = peer_pool.pop_front() {
                                     match Self::spawn_worker_if_new(
                                         &mut worker_set,
+                                        &mut worker_handles,
                                         &connected_peers,
                                         &connected_peer_ids,
                                         &banned_peers,
@@ -2171,6 +2511,7 @@ impl TorrentTask {
                                         new_peer_tx.clone(),
                                         self.dht_handle.clone(),
                                         is_private,
+                                        &torrent_limits,
                                     )
                                     .await
                                     {
@@ -2345,12 +2686,14 @@ impl TorrentTask {
                             &torrent_state,
                             &self.stats_registry,
                             have_tx.clone(),
+                            torrent_limits.download_bandwidth(),
                         );
                     }
 
                     while let Some(peer) = peer_pool.pop_front() {
                         match Self::spawn_worker_if_new(
                             &mut worker_set,
+                            &mut worker_handles,
                             &connected_peers,
                             &connected_peer_ids,
                             &banned_peers,
@@ -2372,6 +2715,7 @@ impl TorrentTask {
                             new_peer_tx.clone(),
                             self.dht_handle.clone(),
                             is_private,
+                            &torrent_limits,
                         )
                         .await
                         {
@@ -2439,12 +2783,81 @@ impl TorrentTask {
                         }
                     }
                 }
+                Some(()) = upload_slot_rx.recv(), if !has_upload_slot && !is_paused => {
+                    info!("Torrent {} promoted from completed queue to active seeding", info_hash_sha1);
+                    has_upload_slot = true;
+                    is_active_for_announce.store(true, std::sync::atomic::Ordering::Relaxed);
+                    self.stats_registry.set_status(&info_hash_sha1, Some("seeding".to_string()));
+
+                    while let Some(peer) = peer_pool.pop_front() {
+                        match Self::spawn_worker_if_new(
+                            &mut worker_set,
+                            &mut worker_handles,
+                            &connected_peers,
+                            &connected_peer_ids,
+                            &banned_peers,
+                            &peer_failed_pieces,
+                            peer.clone(),
+                            info_hash,
+                            session_peer_id,
+                            total_pieces,
+                            piece_length,
+                            total_torrent_size,
+                            &piece_hashes,
+                            &raw_info_bytes,
+                            &piece_allocator,
+                            &file_map,
+                            &parts_file,
+                            &torrent_state,
+                            &self.stats_registry,
+                            have_tx.clone(),
+                            new_peer_tx.clone(),
+                            self.dht_handle.clone(),
+                            is_private,
+                            &torrent_limits,
+                        )
+                        .await
+                        {
+                            SpawnPeerOutcome::Spawned
+                            | SpawnPeerOutcome::AlreadyConnected
+                            | SpawnPeerOutcome::Banned => {}
+                            SpawnPeerOutcome::AtCapacity => {
+                                peer_pool.push_front(peer);
+                                break;
+                            }
+                        }
+                    }
+
+                    if !trackers.is_empty() {
+                        let seed_trackers = trackers.clone();
+                        let seed_stats = Arc::clone(&self.stats_registry);
+                        let seed_hash_sha1 = info_hash_sha1.clone();
+                        let seed_peer_tx = new_peer_tx.clone();
+                        let seed_port = self.listen_port;
+                        tokio::spawn(async move {
+                            Self::announce_to_trackers_stream(
+                                &seed_trackers,
+                                &info_hash,
+                                session_peer_id,
+                                seed_port,
+                                total_torrent_size,
+                                0,
+                                0,
+                                Some(TrackerEvents::Started),
+                                Some((&seed_stats, &seed_hash_sha1)),
+                                &seed_peer_tx,
+                            )
+                            .await;
+                        });
+                    }
+                }
                 // Handle inbound connections from listening port
                 Some(inbound) = inbound_rx.recv() => {
-                    let can_connect = has_download_slot || piece_allocator.lock().await.all_complete();
+                    let can_connect = has_download_slot || has_upload_slot;
                     if !is_paused && can_connect {
                         Self::spawn_inbound_worker(
                             &mut worker_set,
+                            &mut worker_handles,
                             &connected_peers,
                             &connected_peer_ids,
                             &banned_peers,
@@ -2466,6 +2879,7 @@ impl TorrentTask {
                             new_peer_tx.clone(),
                             self.dht_handle.clone(),
                             is_private,
+                            &torrent_limits,
                         )
                         .await;
                     }
@@ -2509,11 +2923,12 @@ impl TorrentTask {
                         }
                     }
 
-                    let can_connect = has_download_slot || piece_allocator.lock().await.all_complete();
+                    let can_connect = has_download_slot || has_upload_slot;
                     if !is_paused && can_connect {
                         while let Some(peer) = peer_pool.pop_front() {
                             match Self::spawn_worker_if_new(
                                 &mut worker_set,
+                                &mut worker_handles,
                                 &connected_peers,
                                 &connected_peer_ids,
                                 &banned_peers,
@@ -2535,6 +2950,7 @@ impl TorrentTask {
                                 new_peer_tx.clone(),
                                 self.dht_handle.clone(),
                                 is_private,
+                                &torrent_limits,
                             )
                             .await
                             {
@@ -2555,6 +2971,7 @@ impl TorrentTask {
                         Ok((ip, port, worker_result)) => {
                             // Remove from connected set so re-announce can
                             // reconnect to this peer later if needed
+                            worker_handles.remove(&(ip, port));
                             connected_peers.lock().await.remove(&(ip, port));
 
                             if let Err(e) = worker_result {
@@ -2582,11 +2999,12 @@ impl TorrentTask {
                                 }
                             }
 
-                            let can_connect = has_download_slot || piece_allocator.lock().await.all_complete();
+                            let can_connect = has_download_slot || has_upload_slot;
                             if !is_paused && can_connect {
                                 while let Some(next_peer) = peer_pool.pop_front() {
                                     match Self::spawn_worker_if_new(
                                         &mut worker_set,
+                                        &mut worker_handles,
                                         &connected_peers,
                                         &connected_peer_ids,
                                         &banned_peers,
@@ -2608,6 +3026,7 @@ impl TorrentTask {
                                         new_peer_tx.clone(),
                                         self.dht_handle.clone(),
                                         is_private,
+                                        &torrent_limits,
                                     )
                                     .await
                                     {
@@ -2623,7 +3042,9 @@ impl TorrentTask {
                             }
                         }
                         Err(e) => {
-                            warn!("Worker task panicked: {}", e);
+                            if !e.is_cancelled() {
+                                warn!("Worker task panicked: {}", e);
+                            }
                         }
                     }
 
@@ -2695,14 +3116,33 @@ impl TorrentTask {
                             actual_bytes,
                         );
                         self.stats_registry.promote_choked_peers_for_seeding(&info_hash_sha1);
-                        let current_status = self.stats_registry.snapshot_torrent(&info_hash_sha1).and_then(|s| s.custom_status);
-                        if current_status.as_deref() != Some("seeding") {
-                            info!(
-                                target: "major",
-                                "Torrent download complete — now seeding ({})",
-                                info_hash_sha1
-                            );
-                            self.stats_registry.set_status(&info_hash_sha1, Some("seeding".to_string()));
+                        if !has_upload_slot {
+                            let (active, rx) = self.queue_manager.acquire_upload_slot(info_hash).await;
+                            upload_slot_rx = rx;
+                            if active {
+                                has_upload_slot = true;
+                                is_active_for_announce.store(true, std::sync::atomic::Ordering::Relaxed);
+                                info!(
+                                    target: "major",
+                                    "Torrent download complete — now seeding ({})",
+                                    info_hash_sha1
+                                );
+                                self.stats_registry.set_status(&info_hash_sha1, Some("seeding".to_string()));
+                            } else {
+                                has_upload_slot = false;
+                                is_active_for_announce.store(false, std::sync::atomic::Ordering::Relaxed);
+                                worker_set.shutdown().await;
+                                worker_handles.clear();
+                            connected_peers.lock().await.clear();
+                                connected_peer_ids.lock().await.clear();
+                                self.stats_registry.clear_peers(&info_hash_sha1);
+                                info!(
+                                    target: "major",
+                                    "Torrent download complete — queued for seeding ({})",
+                                    info_hash_sha1
+                                );
+                                self.stats_registry.set_status(&info_hash_sha1, Some("completed".to_string()));
+                            }
                         }
                     }
                 }
@@ -2719,6 +3159,7 @@ impl TorrentTask {
         }
         self.inbound_registry.unregister(&info_hash).await;
         self.queue_manager.release_download_slot(&info_hash).await;
+        self.queue_manager.release_upload_slot(&info_hash).await;
 
         let (final_downloaded, final_remaining, is_complete) = {
             let alloc = piece_allocator.lock().await;
@@ -2907,10 +3348,123 @@ impl TorrentTask {
         while join_set.join_next().await.is_some() {}
     }
 
+    /// Disconnects the slowest/idle excess peer workers when the effective per-torrent
+    /// `max_peers` cap is lowered below the currently connected count.
+    async fn trim_excess_peers(
+        worker_handles: &mut HashMap<(IpAddr, u16), tokio::task::AbortHandle>,
+        connected_peers: &Arc<Mutex<HashSet<(IpAddr, u16)>>>,
+        peer_pool: &mut VecDeque<Peer>,
+        stats_registry: &Arc<StatsRegistry>,
+        info_hash_sha1: &str,
+        max_peers: usize,
+    ) {
+        if max_peers == 0 || worker_handles.len() <= max_peers {
+            return;
+        }
+
+        let excess = worker_handles.len() - max_peers;
+        let speed_by_endpoint: HashMap<(IpAddr, u16), f64> = stats_registry
+            .snapshot_peers(info_hash_sha1)
+            .into_iter()
+            .map(|p| ((p.ip_addr, p.port), p.download_speed + p.upload_speed))
+            .collect();
+
+        let mut candidates: Vec<((IpAddr, u16), f64)> = worker_handles
+            .keys()
+            .map(|&ep| (ep, speed_by_endpoint.get(&ep).copied().unwrap_or(0.0)))
+            .collect();
+        // Sort ascending by speed so the slowest/idle peers are dropped first
+        candidates.sort_by(|a, b| a.1.total_cmp(&b.1));
+
+        let mut connected = connected_peers.lock().await;
+        for (ep, _) in candidates.into_iter().take(excess) {
+            if let Some(handle) = worker_handles.remove(&ep) {
+                handle.abort();
+            }
+            connected.remove(&ep);
+            if peer_pool.len() < MAX_PEER_POOL_SIZE
+                && !peer_pool.iter().any(|p| p.ip_addr == ep.0 && p.port == ep.1)
+            {
+                peer_pool.push_back(Peer {
+                    ip_addr: ep.0,
+                    port: ep.1,
+                });
+            }
+        }
+        info!(
+            "Trimmed {} excess peer(s) for {} to enforce max_peers={} (remaining: {})",
+            excess,
+            info_hash_sha1,
+            max_peers,
+            worker_handles.len()
+        );
+    }
+
+    /// Rotates out connected peers that have been connected for >= 15s with 0 B/s download
+    /// speed while `peer_pool` has waiting candidates, returning how many were rotated.
+    async fn rotate_unproductive_peers(
+        worker_handles: &mut HashMap<(IpAddr, u16), tokio::task::AbortHandle>,
+        connected_peers: &Arc<Mutex<HashSet<(IpAddr, u16)>>>,
+        peer_pool: &mut VecDeque<Peer>,
+        stats_registry: &Arc<StatsRegistry>,
+        info_hash_sha1: &str,
+        max_peers: usize,
+    ) -> usize {
+        if peer_pool.is_empty() || worker_handles.is_empty() {
+            return 0;
+        }
+
+        let max_rotate = (max_peers / 3).clamp(1, 3).min(peer_pool.len());
+        let mut stale: Vec<((IpAddr, u16), u64)> = stats_registry
+            .snapshot_peers(info_hash_sha1)
+            .into_iter()
+            .filter(|p| {
+                p.download_speed <= 0.0
+                    && p.connected_duration_secs >= 15
+                    && worker_handles.contains_key(&(p.ip_addr, p.port))
+            })
+            .map(|p| ((p.ip_addr, p.port), p.connected_duration_secs))
+            .collect();
+
+        if stale.is_empty() {
+            return 0;
+        }
+
+        // Longest-idle unproductive peers first
+        stale.sort_by(|a, b| b.1.cmp(&a.1));
+
+        let mut rotated = 0usize;
+        let mut connected = connected_peers.lock().await;
+        for (ep, _) in stale.into_iter().take(max_rotate) {
+            if let Some(handle) = worker_handles.remove(&ep) {
+                handle.abort();
+                connected.remove(&ep);
+                if peer_pool.len() < MAX_PEER_POOL_SIZE
+                    && !peer_pool.iter().any(|p| p.ip_addr == ep.0 && p.port == ep.1)
+                {
+                    peer_pool.push_back(Peer {
+                        ip_addr: ep.0,
+                        port: ep.1,
+                    });
+                }
+                rotated += 1;
+            }
+        }
+
+        if rotated > 0 {
+            info!(
+                "Rotated {} idle/choked peer(s) for {} to try fresh candidates (max_peers={})",
+                rotated, info_hash_sha1, max_peers
+            );
+        }
+        rotated
+    }
+
     // Spawn a worker for an inbound connection accepted on our peer listening port.
     #[allow(clippy::too_many_arguments)]
     async fn spawn_inbound_worker(
         worker_set: &mut JoinSet<(IpAddr, u16, Result<(), EngineError>)>,
+        worker_handles: &mut HashMap<(IpAddr, u16), tokio::task::AbortHandle>,
         connected_peers: &Arc<Mutex<HashSet<(IpAddr, u16)>>>,
         connected_peer_ids: &Arc<Mutex<HashSet<[u8; 20]>>>,
         banned_peers: &Arc<Mutex<HashSet<IpAddr>>>,
@@ -2932,6 +3486,7 @@ impl TorrentTask {
         peer_tx: mpsc::Sender<Vec<Peer>>,
         dht_handle: Option<DHTHandle>,
         is_private: bool,
+        limits: &TorrentLimits,
     ) -> bool {
         let peer_addr = Peer::normalize_ip(inbound.peer_ip);
         let key = (peer_addr, inbound.peer_port);
@@ -2942,15 +3497,17 @@ impl TorrentTask {
             );
             return false;
         }
-        {
+        let peer_permit = {
             let mut connected = connected_peers.lock().await;
-            if connected.len() >= MAX_CONNECTED_PEERS_PER_TORRENT {
+            if connected.contains(&key) {
                 return false;
             }
-            if !connected.insert(key) {
+            let Some(permit) = limits.try_acquire_peer(connected.len()) else {
                 return false;
-            }
-        }
+            };
+            connected.insert(key);
+            permit
+        };
 
         let piece_allocator = Arc::clone(piece_allocator);
         let torrent_state = Arc::clone(torrent_state);
@@ -2971,8 +3528,11 @@ impl TorrentTask {
         let connected_peer_ids_clone = Arc::clone(connected_peer_ids);
         let banned_peers_clone = Arc::clone(banned_peers);
         let peer_failed_pieces_clone = Arc::clone(peer_failed_pieces);
+        let download_limiter = limits.download_bandwidth();
+        let upload_limiter = limits.upload_bandwidth();
 
-        worker_set.spawn(async move {
+        let abort_handle = worker_set.spawn(async move {
+            let _peer_permit = peer_permit;
             let worker = PeerWorker {
                 ip_addr: peer_ip,
                 port: peer_port,
@@ -3029,6 +3589,8 @@ impl TorrentTask {
                 sent_requests: HashMap::new(),
                 rejected_pieces: HashMap::new(),
                 choked_rejected_count: 0,
+                download_limiter,
+                upload_limiter,
             };
 
             let result = worker.start_inbound(stream, remote_peer_id).await;
@@ -3043,6 +3605,7 @@ impl TorrentTask {
 
             (peer_ip, peer_port, result)
         });
+        worker_handles.insert(key, abort_handle);
 
         true
     }
@@ -3052,6 +3615,7 @@ impl TorrentTask {
     #[allow(clippy::too_many_arguments)]
     async fn spawn_worker_if_new(
         worker_set: &mut JoinSet<(IpAddr, u16, Result<(), EngineError>)>,
+        worker_handles: &mut HashMap<(IpAddr, u16), tokio::task::AbortHandle>,
         connected_peers: &Arc<Mutex<HashSet<(IpAddr, u16)>>>,
         connected_peer_ids: &Arc<Mutex<HashSet<[u8; 20]>>>,
         banned_peers: &Arc<Mutex<HashSet<IpAddr>>>,
@@ -3073,22 +3637,24 @@ impl TorrentTask {
         peer_tx: mpsc::Sender<Vec<Peer>>,
         dht_handle: Option<DHTHandle>,
         is_private: bool,
+        limits: &TorrentLimits,
     ) -> SpawnPeerOutcome {
         let peer_addr = Peer::normalize_ip(peer.ip_addr);
         let key = (peer_addr, peer.port);
         if banned_peers.lock().await.contains(&peer_addr) {
             return SpawnPeerOutcome::Banned;
         }
-        {
+        let peer_permit = {
             let mut connected = connected_peers.lock().await;
             if connected.contains(&key) {
                 return SpawnPeerOutcome::AlreadyConnected;
             }
-            if connected.len() >= MAX_CONNECTED_PEERS_PER_TORRENT {
+            let Some(permit) = limits.try_acquire_peer(connected.len()) else {
                 return SpawnPeerOutcome::AtCapacity;
-            }
+            };
             connected.insert(key);
-        }
+            permit
+        };
 
         let piece_allocator = Arc::clone(piece_allocator);
         let torrent_state = Arc::clone(torrent_state);
@@ -3104,8 +3670,11 @@ impl TorrentTask {
         let connected_peer_ids_clone = Arc::clone(connected_peer_ids);
         let banned_peers_clone = Arc::clone(banned_peers);
         let peer_failed_pieces_clone = Arc::clone(peer_failed_pieces);
+        let download_limiter = limits.download_bandwidth();
+        let upload_limiter = limits.upload_bandwidth();
 
-        worker_set.spawn(async move {
+        let abort_handle = worker_set.spawn(async move {
+            let _peer_permit = peer_permit;
             let worker = PeerWorker {
                 ip_addr: peer_ip,
                 port: peer.port,
@@ -3162,6 +3731,8 @@ impl TorrentTask {
                 sent_requests: HashMap::new(),
                 rejected_pieces: HashMap::new(),
                 choked_rejected_count: 0,
+                download_limiter,
+                upload_limiter,
             };
 
             let result = worker.start().await;
@@ -3175,6 +3746,7 @@ impl TorrentTask {
 
             (peer_ip, peer_port, result)
         });
+        worker_handles.insert(key, abort_handle);
 
         SpawnPeerOutcome::Spawned
     }
@@ -3270,6 +3842,7 @@ impl TorrentTask {
         torrent_state: &Arc<Mutex<TorrentState>>,
         stats_registry: &Arc<StatsRegistry>,
         have_tx: broadcast::Sender<u32>,
+        download_limiter: BandwidthLimits,
     ) {
         if !webseed_set.is_empty() || webseed_urls.is_empty() || total_pieces == 0 {
             return;
@@ -3293,6 +3866,7 @@ impl TorrentTask {
                 stats_registry: Arc::clone(stats_registry),
                 have_tx: have_tx.clone(),
                 concurrency_sem: Arc::clone(&concurrency_sem),
+                download_limiter: download_limiter.clone(),
             };
             webseed_set.spawn(async move {
                 worker.start().await;

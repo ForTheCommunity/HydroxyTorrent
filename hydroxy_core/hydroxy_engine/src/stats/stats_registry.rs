@@ -547,6 +547,21 @@ impl StatsRegistry {
         }
     }
 
+    /// Set per-torrent bandwidth and peer connection limits.
+    pub fn set_limits(
+        &self,
+        info_hash: &str,
+        max_download_speed_kbps: u64,
+        max_upload_speed_kbps: u64,
+        max_peers: usize,
+    ) {
+        if let Some(mut torrent) = self.torrents.get_mut(info_hash) {
+            torrent.max_download_speed_kbps = max_download_speed_kbps;
+            torrent.max_upload_speed_kbps = max_upload_speed_kbps;
+            torrent.max_peers = max_peers;
+        }
+    }
+
     /// Set category for torrent.
     pub fn set_category(&self, info_hash: &str, category: &str) {
         if let Some(mut torrent) = self.torrents.get_mut(info_hash) {

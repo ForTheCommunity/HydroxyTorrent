@@ -21,11 +21,12 @@ use tracing::{info, warn};
 
 use crate::{
     errors::EngineError,
-    fast_ext, pex,
+    fast_ext,
+    limitations::BandwidthLimits,
+    pex,
     piece_allocator::{PieceAllocator, PieceStatus},
     piece_assembler::PieceAssembler,
-    stats::stats::PeerConnectionState,
-    stats::stats_registry::StatsRegistry,
+    stats::{stats::PeerConnectionState, stats_registry::StatsRegistry},
 };
 use hydroxy_utils::{parse_peer_id, torrent_info::OtherInfos};
 
@@ -150,6 +151,8 @@ pub struct PeerWorker {
     pub sent_requests: HashMap<(u32, u32, u32), u32>,
     pub rejected_pieces: HashMap<u32, Instant>,
     pub choked_rejected_count: u32,
+    pub download_limiter: BandwidthLimits,
+    pub upload_limiter: BandwidthLimits,
 }
 
 impl PeerWorker {
@@ -995,11 +998,13 @@ impl PeerWorker {
 
                 self.last_block_time = Some(Instant::now());
                 self.pending_requests = self.pending_requests.saturating_sub(1);
+                let block_len = block.len() as u64;
+                self.download_limiter.acquire(block_len).await;
                 self.stats_registry.record_download(
                     &info_hash_sha1,
                     self.ip_addr,
                     self.port,
-                    block.len() as u64,
+                    block_len,
                 );
 
                 let actual_len = PieceAssembler::actual_piece_length(
@@ -1220,6 +1225,7 @@ impl PeerWorker {
                     };
                     if let Ok(Some(block)) = block_opt {
                         let block_len = block.len() as u64;
+                        self.upload_limiter.acquire(block_len).await;
                         if out_tx
                             .send(PeerMessage::Piece {
                                 index,
@@ -1350,9 +1356,7 @@ impl PeerWorker {
                                 .await;
                         }
                     }
-                } else if id == pex::UPLOAD_ONLY_EXT_ID
-                    || Some(id) == self.remote_upload_only_id
-                {
+                } else if id == pex::UPLOAD_ONLY_EXT_ID || Some(id) == self.remote_upload_only_id {
                     if let Some(flag) = pex::parse_upload_only_message(&payload) {
                         self.peer_upload_only = flag;
                     }
@@ -1621,6 +1625,9 @@ mod tests {
             total_uploaded: 0,
             paused: 0,
             sequential: 0,
+            max_download_speed_kbps: 0,
+            max_upload_speed_kbps: 0,
+            max_peers: 0,
             pieces: vec![0u8; (total_pieces + 7) / 8],
             file_priority: Vec::new(),
             trackers: Vec::new(),
@@ -1681,6 +1688,8 @@ mod tests {
             sent_requests: HashMap::new(),
             rejected_pieces: HashMap::new(),
             choked_rejected_count: 0,
+            download_limiter: BandwidthLimits::unlimited(),
+            upload_limiter: BandwidthLimits::unlimited(),
         }
     }
 

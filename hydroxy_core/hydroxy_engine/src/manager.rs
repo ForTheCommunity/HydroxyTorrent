@@ -14,6 +14,7 @@ use tracing::{info, warn};
 
 use crate::{
     control::TorrentControlRegistry,
+    limitations::EngineLimits,
     lpd::LPDHandle,
     peer_listener::InboundTorrentRegistry,
     queue::DownloadQueueManager,
@@ -29,6 +30,7 @@ impl Manager {
         control_registry: Arc<TorrentControlRegistry>,
         inbound_registry: Arc<InboundTorrentRegistry>,
         queue_manager: Arc<DownloadQueueManager>,
+        engine_limits: Arc<EngineLimits>,
         listen_port: u16,
         dht_handle: Option<DHTHandle>,
         lpd_handle: Option<LPDHandle>,
@@ -78,6 +80,10 @@ impl Manager {
                     ),
                 )
                 .await;
+            queue_manager
+                .set_max_active_uploads(config.limitations.max_active_uploads)
+                .await;
+            engine_limits.update_from_limitations(&config.limitations);
 
             let mut seen_paths: HashSet<PathBuf> = HashSet::new();
             let prev_storages = stats_registry.snapshot_storages().unwrap_or_default();
@@ -277,6 +283,7 @@ impl Manager {
                             listen_port,
                             inbound_registry: inbound_registry.clone(),
                             queue_manager: queue_manager.clone(),
+                            limits: engine_limits.clone(),
                             dht_handle: dht_handle.clone(),
                             lpd_handle: lpd_handle.clone(),
                         };
@@ -403,6 +410,7 @@ impl Manager {
                                 listen_port,
                                 inbound_registry: inbound_registry.clone(),
                                 queue_manager: queue_manager.clone(),
+                                limits: engine_limits.clone(),
                                 dht_handle: dht_handle.clone(),
                                 lpd_handle: lpd_handle.clone(),
                             };

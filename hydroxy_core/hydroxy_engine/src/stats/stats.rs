@@ -137,6 +137,9 @@ pub struct TorrentStats {
     pub custom_status: Option<String>,
     pub checking_progress: Option<f64>,
     pub sequential: bool,
+    pub max_download_speed_kbps: u64,
+    pub max_upload_speed_kbps: u64,
+    pub max_peers: usize,
     pub bitfield: Vec<u8>,
     pub trackers: Vec<TrackerStats>,
     pub files: Vec<TorrentFileStats>,
@@ -195,6 +198,9 @@ impl TorrentStats {
             custom_status: None,
             checking_progress: None,
             sequential: false,
+            max_download_speed_kbps: 0,
+            max_upload_speed_kbps: 0,
+            max_peers: 0,
             bitfield: Vec::new(),
             trackers,
             files,
@@ -226,6 +232,9 @@ impl TorrentStats {
             custom_status: self.custom_status.clone(),
             checking_progress: self.checking_progress,
             sequential: self.sequential,
+            max_download_speed_kbps: self.max_download_speed_kbps,
+            max_upload_speed_kbps: self.max_upload_speed_kbps,
+            max_peers: self.max_peers,
         }
     }
 }
@@ -333,6 +342,9 @@ pub struct TorrentStatsSnapshot {
     pub custom_status: Option<String>,
     pub checking_progress: Option<f64>,
     pub sequential: bool,
+    pub max_download_speed_kbps: u64,
+    pub max_upload_speed_kbps: u64,
+    pub max_peers: usize,
 }
 
 #[derive(Serialize)]

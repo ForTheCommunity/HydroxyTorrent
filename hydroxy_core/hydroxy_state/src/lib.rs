@@ -30,6 +30,9 @@ pub struct TorrentState {
     pub total_uploaded: u64,
     pub paused: i64,
     pub sequential: i64,
+    pub max_download_speed_kbps: u64,
+    pub max_upload_speed_kbps: u64,
+    pub max_peers: usize,
     pub pieces: Vec<u8>,
     pub file_priority: Vec<u8>,
     pub trackers: Vec<String>,
@@ -60,6 +63,18 @@ impl From<TorrentState> for BencodedValue {
         map.insert(
             b"sequential".to_vec(),
             BencodedValue::Integer(state.sequential),
+        );
+        map.insert(
+            b"max_download_speed_kbps".to_vec(),
+            BencodedValue::Integer(state.max_download_speed_kbps as i64),
+        );
+        map.insert(
+            b"max_upload_speed_kbps".to_vec(),
+            BencodedValue::Integer(state.max_upload_speed_kbps as i64),
+        );
+        map.insert(
+            b"max_peers".to_vec(),
+            BencodedValue::Integer(state.max_peers as i64),
         );
         map.insert(b"pieces".to_vec(), BencodedValue::String(state.pieces));
 
@@ -109,7 +124,7 @@ impl TorrentState {
             .map(|t| BencodedValue::String(t.as_bytes().to_vec()))
             .collect();
 
-        let entries: [(&[u8], BencodedValue); 10] = [
+        let entries: [(&[u8], BencodedValue); 13] = [
             (
                 b"info_hash_v1",
                 BencodedValue::String(self.info_hash_v1.as_bytes().to_vec()),
@@ -126,6 +141,15 @@ impl TorrentState {
             ),
             (b"paused", BencodedValue::Integer(self.paused)),
             (b"sequential", BencodedValue::Integer(self.sequential)),
+            (
+                b"max_download_speed_kbps",
+                BencodedValue::Integer(self.max_download_speed_kbps as i64),
+            ),
+            (
+                b"max_upload_speed_kbps",
+                BencodedValue::Integer(self.max_upload_speed_kbps as i64),
+            ),
+            (b"max_peers", BencodedValue::Integer(self.max_peers as i64)),
             (b"pieces", BencodedValue::String(self.pieces.clone())),
             (b"file_priority", BencodedValue::List(file_priority)),
             (b"trackers", BencodedValue::List(trackers)),
@@ -168,6 +192,9 @@ impl TorrentState {
                 total_uploaded: 0,
                 paused: 0,
                 sequential: 0,
+                max_download_speed_kbps: 0,
+                max_upload_speed_kbps: 0,
+                max_peers: 0,
                 pieces: vec![0; bitfield_len],
                 file_priority: vec![FILE_PRIORITY_NORMAL; file_count],
                 trackers: torrent_info.announce_list.clone(),
@@ -271,6 +298,15 @@ impl TorrentState {
             .max(0) as u64;
         let paused = dictionary.get_int(b"paused").unwrap_or(0);
         let sequential = dictionary.get_int(b"sequential").unwrap_or(0);
+        let max_download_speed_kbps = dictionary
+            .get_int(b"max_download_speed_kbps")
+            .unwrap_or(0)
+            .max(0) as u64;
+        let max_upload_speed_kbps = dictionary
+            .get_int(b"max_upload_speed_kbps")
+            .unwrap_or(0)
+            .max(0) as u64;
+        let max_peers = dictionary.get_int(b"max_peers").unwrap_or(0).max(0) as usize;
         let pieces: Vec<u8> = dictionary.get_string(b"pieces").unwrap().to_vec();
 
         let file_priority: Vec<u8> = dictionary
@@ -317,6 +353,9 @@ impl TorrentState {
             total_uploaded,
             paused,
             sequential,
+            max_download_speed_kbps,
+            max_upload_speed_kbps,
+            max_peers,
             pieces,
             file_priority,
             trackers,
@@ -352,6 +391,9 @@ mod tests {
             total_uploaded: 5242880,
             paused: 1,
             sequential: 1,
+            max_download_speed_kbps: 512,
+            max_upload_speed_kbps: 128,
+            max_peers: 25,
             pieces: vec![0b10101010, 0b11110000],
             file_priority: vec![
                 FILE_PRIORITY_SKIP,
@@ -380,5 +422,8 @@ mod tests {
         assert_eq!(decoded.trackers, original.trackers);
         assert_eq!(decoded.total_downloaded, 10485760);
         assert_eq!(decoded.total_uploaded, 5242880);
+        assert_eq!(decoded.max_download_speed_kbps, 512);
+        assert_eq!(decoded.max_upload_speed_kbps, 128);
+        assert_eq!(decoded.max_peers, 25);
     }
 }

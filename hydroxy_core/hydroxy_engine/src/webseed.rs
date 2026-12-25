@@ -23,6 +23,7 @@ use tracing::{debug, info, warn};
 
 use crate::{
     errors::EngineError,
+    limitations::BandwidthLimits,
     piece_allocator::PieceAllocator,
     piece_assembler::PieceAssembler,
     stats::{stats::PeerConnectionState, stats_registry::StatsRegistry},
@@ -318,6 +319,7 @@ pub struct WebSeedWorker {
     pub stats_registry: Arc<StatsRegistry>,
     pub have_tx: broadcast::Sender<u32>,
     pub concurrency_sem: Arc<Semaphore>,
+    pub download_limiter: BandwidthLimits,
 }
 
 enum FetchOutcome {
@@ -695,12 +697,14 @@ impl WebSeedWorker {
                             req.expected_len
                         ));
                     }
+                    let chunk_len = chunk.len() as u64;
                     buf.extend_from_slice(&chunk);
+                    self.download_limiter.acquire(chunk_len).await;
                     self.stats_registry.record_download(
                         info_hash_sha1,
                         peer_ip,
                         peer_port,
-                        chunk.len() as u64,
+                        chunk_len,
                     );
                 }
                 Ok(Ok(None)) => break,
@@ -990,6 +994,9 @@ mod tests {
             total_uploaded: 0,
             paused: 0,
             sequential: 1,
+            max_download_speed_kbps: 0,
+            max_upload_speed_kbps: 0,
+            max_peers: 0,
             pieces: vec![0u8],
             file_priority: Vec::new(),
             trackers: vec![],
@@ -1012,6 +1019,7 @@ mod tests {
             stats_registry: Arc::clone(&stats_registry),
             have_tx,
             concurrency_sem: Arc::new(Semaphore::new(2)),
+            download_limiter: BandwidthLimits::unlimited(),
         };
 
         worker.start().await;

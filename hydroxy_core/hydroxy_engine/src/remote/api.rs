@@ -453,6 +453,9 @@ pub async fn get_torrent_detail(
             total_pieces: snap.total_pieces,
             completed_pieces: snap.completed_pieces,
             sequential: snap.sequential,
+            max_download_speed_kbps: snap.max_download_speed_kbps,
+            max_upload_speed_kbps: snap.max_upload_speed_kbps,
+            max_peers: snap.max_peers,
             pieces,
             peer_list,
             trackers,
@@ -562,6 +565,51 @@ pub async fn set_sequential_download(
             "status": "ok",
             "message": format!("Torrent {} sequential set to {}", info_hash, payload.sequential),
             "sequential": payload.sequential
+        })))
+    } else {
+        Err(StatusCode::NOT_FOUND)
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct TorrentLimitsPayload {
+    #[serde(default)]
+    pub max_download_speed_kbps: u64,
+    #[serde(default)]
+    pub max_upload_speed_kbps: u64,
+    #[serde(default)]
+    pub max_peers: usize,
+}
+
+pub async fn set_torrent_limits_handler(
+    Path(info_hash): Path<String>,
+    State(state): State<Arc<ServerState>>,
+    Json(payload): Json<TorrentLimitsPayload>,
+) -> Result<impl IntoResponse, StatusCode> {
+    if state
+        .torrent_controls
+        .send_command(
+            &info_hash,
+            TorrentCommand::SetLimits {
+                max_download_speed_kbps: payload.max_download_speed_kbps,
+                max_upload_speed_kbps: payload.max_upload_speed_kbps,
+                max_peers: payload.max_peers,
+            },
+        )
+        .await
+    {
+        state.stats.set_limits(
+            &info_hash,
+            payload.max_download_speed_kbps,
+            payload.max_upload_speed_kbps,
+            payload.max_peers,
+        );
+        Ok(Json(serde_json::json!({
+            "status": "ok",
+            "message": format!("Torrent {} limits updated", info_hash),
+            "max_download_speed_kbps": payload.max_download_speed_kbps,
+            "max_upload_speed_kbps": payload.max_upload_speed_kbps,
+            "max_peers": payload.max_peers
         })))
     } else {
         Err(StatusCode::NOT_FOUND)
@@ -975,6 +1023,9 @@ fn snapshot_to_api_item(snap: TorrentStatsSnapshot) -> TorrentApiItem {
         total_pieces: snap.total_pieces,
         completed_pieces: snap.completed_pieces,
         sequential: snap.sequential,
+        max_download_speed_kbps: snap.max_download_speed_kbps,
+        max_upload_speed_kbps: snap.max_upload_speed_kbps,
+        max_peers: snap.max_peers,
     }
 }
 

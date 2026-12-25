@@ -11,6 +11,11 @@ pub enum TorrentCommand {
     Reannounce,
     SetSequential(bool),
     SetFilePriorities(Vec<(usize, u8)>),
+    SetLimits {
+        max_download_speed_kbps: u64,
+        max_upload_speed_kbps: u64,
+        max_peers: usize,
+    },
     Remove,
     Shutdown,
 }

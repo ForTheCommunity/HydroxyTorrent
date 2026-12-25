@@ -22,6 +22,9 @@ pub struct TorrentApiItem {
     pub total_pieces: usize,
     pub completed_pieces: usize,
     pub sequential: bool,
+    pub max_download_speed_kbps: u64,
+    pub max_upload_speed_kbps: u64,
+    pub max_peers: usize,
 }
 
 #[derive(Serialize)]
@@ -41,6 +44,9 @@ pub struct TorrentDetailApiItem {
     pub total_pieces: usize,
     pub completed_pieces: usize,
     pub sequential: bool,
+    pub max_download_speed_kbps: u64,
+    pub max_upload_speed_kbps: u64,
+    pub max_peers: usize,
     pub pieces: String,
     pub peer_list: Vec<PeerStatsSnapshot>,
     pub trackers: Vec<TrackerStats>,

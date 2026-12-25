@@ -4,6 +4,7 @@ use hydroxy_utils::get_peer_id;
 use std::sync::Arc;
 use tracing::{info, warn};
 
+use crate::limitations::EngineLimits;
 use crate::manager::Manager;
 use crate::peer_listener::{InboundTorrentRegistry, PeerListener};
 use crate::queue::DownloadQueueManager;
@@ -13,6 +14,7 @@ pub mod control;
 mod errors;
 pub mod fast_ext;
 pub mod geo_ip;
+pub mod limitations;
 pub mod log_broadcast;
 pub mod lpd;
 mod manager;
@@ -73,6 +75,11 @@ impl HydroxyEngine {
             config.limitations.slow_dl_rate_threshold_bytes(),
             std::time::Duration::from_secs(config.limitations.slow_torrent_inactive_timer_secs),
         ));
+        queue_manager
+            .set_max_active_uploads(config.limitations.max_active_uploads)
+            .await;
+
+        let engine_limits = Arc::new(EngineLimits::from_limitations(&config.limitations));
 
         let dht_handle = if config.network_config.dht_enabled {
             let dht_port = config.network_config.dht_port;
@@ -195,6 +202,7 @@ impl HydroxyEngine {
             control_registry,
             inbound_registry,
             queue_manager,
+            engine_limits,
             listen_port,
             dht_handle,
             lpd_handle,

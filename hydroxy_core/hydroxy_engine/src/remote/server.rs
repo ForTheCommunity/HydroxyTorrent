@@ -21,7 +21,8 @@ use crate::{
         get_minor_logs, get_storages, get_system_stats, get_torrent_detail, get_torrents,
         login_handler, logout_handler, pause_torrent, reannounce_torrent, recheck_torrent,
         remove_torrent, resume_torrent, set_file_priorities_handler, set_sequential_download,
-        shutdown_daemon, test_endpoint, unsubscribe_minor_logs, upload_torrent_handler,
+        set_torrent_limits_handler, shutdown_daemon, test_endpoint, unsubscribe_minor_logs,
+        upload_torrent_handler,
     },
     stats::stats_registry::StatsRegistry,
 };
@@ -76,6 +77,10 @@ pub async fn start_server(
         .route(
             "/torrent/:info_hash/sequential",
             post(set_sequential_download),
+        )
+        .route(
+            "/torrent/:info_hash/limits",
+            post(set_torrent_limits_handler),
         )
         .route(
             "/torrent/:info_hash/files/priority",

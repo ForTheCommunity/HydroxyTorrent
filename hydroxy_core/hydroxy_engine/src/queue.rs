@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -32,6 +32,15 @@ struct QueueInner {
     stalled_waiting: VecDeque<([u8; 20], Instant)>,
     /// Channel notifiers to wake up tasks waiting for a slot
     notifiers: HashMap<[u8; 20], mpsc::Sender<()>>,
+
+    /// Maximum concurrent active seeding/uploading torrents (0 = unlimited)
+    max_active_uploads: usize,
+    /// Completed torrents currently holding an active upload/seeding slot
+    active_uploads: HashSet<[u8; 20]>,
+    /// Completed torrents waiting for an active upload/seeding slot (FIFO)
+    waiting_uploads: VecDeque<[u8; 20]>,
+    /// Channel notifiers to wake up completed torrents waiting for an upload slot
+    upload_notifiers: HashMap<[u8; 20], mpsc::Sender<()>>,
 }
 
 impl QueueInner {
@@ -66,6 +75,10 @@ impl QueueInner {
 
         self.fast_count() < self.max_active
     }
+
+    fn can_promote_upload(&self) -> bool {
+        self.max_active_uploads == 0 || self.active_uploads.len() < self.max_active_uploads
+    }
 }
 
 impl DownloadQueueManager {
@@ -89,8 +102,18 @@ impl DownloadQueueManager {
                 waiting: VecDeque::new(),
                 stalled_waiting: VecDeque::new(),
                 notifiers: HashMap::new(),
+                max_active_uploads: 0,
+                active_uploads: HashSet::new(),
+                waiting_uploads: VecDeque::new(),
+                upload_notifiers: HashMap::new(),
             })),
         }
+    }
+
+    pub async fn set_max_active_uploads(&self, max_active_uploads: usize) {
+        let mut inner = self.inner.lock().await;
+        inner.max_active_uploads = max_active_uploads;
+        Self::promote_waiting_uploads(&mut inner).await;
     }
 
     pub async fn set_max_active(&self, max_active: usize) {
@@ -284,6 +307,80 @@ impl DownloadQueueManager {
         }
     }
 
+    /// Attempt to acquire an active upload/seeding slot for a completed torrent.
+    /// Returns `(is_immediate_active, slot_receiver)`.
+    pub async fn acquire_upload_slot(&self, info_hash: [u8; 20]) -> (bool, mpsc::Receiver<()>) {
+        let mut inner = self.inner.lock().await;
+
+        if inner.active_uploads.contains(&info_hash) {
+            let (_, rx) = mpsc::channel(1);
+            return (true, rx);
+        }
+
+        inner.waiting_uploads.retain(|h| h != &info_hash);
+        inner.upload_notifiers.remove(&info_hash);
+
+        if inner.can_promote_upload() {
+            inner.active_uploads.insert(info_hash);
+            let (_, rx) = mpsc::channel(1);
+            info!(
+                "Torrent {} acquired active upload slot (active uploads: {}/{})",
+                hydroxy_utils::torrent_info::OtherInfos::to_sha1(&info_hash),
+                inner.active_uploads.len(),
+                inner.max_active_uploads
+            );
+            (true, rx)
+        } else {
+            let (tx, rx) = mpsc::channel(1);
+            inner.waiting_uploads.push_back(info_hash);
+            inner.upload_notifiers.insert(info_hash, tx);
+            info!(
+                "Torrent {} queued for seeding (upload queue position: {}, active uploads: {}/{})",
+                hydroxy_utils::torrent_info::OtherInfos::to_sha1(&info_hash),
+                inner.waiting_uploads.len(),
+                inner.active_uploads.len(),
+                inner.max_active_uploads
+            );
+            (false, rx)
+        }
+    }
+
+    /// Release an active upload/seeding slot or remove from the waiting upload queue.
+    pub async fn release_upload_slot(&self, info_hash: &[u8; 20]) {
+        let mut inner = self.inner.lock().await;
+        let was_active = inner.active_uploads.remove(info_hash);
+        inner.waiting_uploads.retain(|h| h != info_hash);
+        inner.upload_notifiers.remove(info_hash);
+
+        if was_active {
+            info!(
+                "Torrent {} released upload slot (active uploads: {}/{})",
+                hydroxy_utils::torrent_info::OtherInfos::to_sha1(info_hash),
+                inner.active_uploads.len(),
+                inner.max_active_uploads
+            );
+            Self::promote_waiting_uploads(&mut inner).await;
+        }
+    }
+
+    async fn promote_waiting_uploads(inner: &mut QueueInner) {
+        while inner.can_promote_upload() {
+            let Some(next_hash) = inner.waiting_uploads.pop_front() else {
+                break;
+            };
+            if let Some(notifier) = inner.upload_notifiers.remove(&next_hash) {
+                inner.active_uploads.insert(next_hash);
+                info!(
+                    "Promoted completed torrent {} to active seeding (active uploads: {}/{})",
+                    hydroxy_utils::torrent_info::OtherInfos::to_sha1(&next_hash),
+                    inner.active_uploads.len(),
+                    inner.max_active_uploads
+                );
+                let _ = notifier.send(()).await;
+            }
+        }
+    }
+
     async fn promote_waiting(inner: &mut QueueInner) {
         while inner.can_promote() {
             // First draw from untried queued torrents; if exhausted, draw from cooled-down stalled waiting pool
@@ -354,6 +451,37 @@ mod tests {
         assert!(inner.active.contains_key(&hash2));
         assert!(!inner.active.contains_key(&hash1));
         assert_eq!(inner.waiting.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_upload_queue_concurrency_and_promotion() {
+        let q = DownloadQueueManager::new(15);
+        q.set_max_active_uploads(2).await;
+
+        let h1 = [11u8; 20];
+        let h2 = [12u8; 20];
+        let h3 = [13u8; 20];
+
+        let (a1, _) = q.acquire_upload_slot(h1).await;
+        let (a2, _) = q.acquire_upload_slot(h2).await;
+        let (a3, mut rx3) = q.acquire_upload_slot(h3).await;
+
+        assert!(a1);
+        assert!(a2);
+        assert!(!a3);
+
+        q.release_upload_slot(&h1).await;
+
+        tokio::time::timeout(Duration::from_millis(100), rx3.recv())
+            .await
+            .expect("timeout waiting for upload promotion")
+            .expect("channel closed");
+
+        let inner = q.inner.lock().await;
+        assert!(inner.active_uploads.contains(&h2));
+        assert!(inner.active_uploads.contains(&h3));
+        assert!(!inner.active_uploads.contains(&h1));
+        assert!(inner.waiting_uploads.is_empty());
     }
 
     #[tokio::test]
