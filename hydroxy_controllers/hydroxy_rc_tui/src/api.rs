@@ -7,9 +7,17 @@ use serde::{Deserialize, Serialize};
 use crate::{
     config::TuiConfig,
     models::{
-        LoginPayload, LoginResponse, StorageTargetItem, SystemStats, TorrentDetail, TorrentItem,
+        LoginPayload, LoginResponse, StorageTargetItem, SystemStats, TestEndpointResponse,
+        TorrentDetail, TorrentItem,
     },
 };
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerPingStatus {
+    Authenticated { username: Option<String> },
+    Unauthenticated,
+    Unreachable(String),
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SavedSession {
@@ -145,6 +153,26 @@ impl ApiClient {
         let _ = self.apply_auth(self.client.post(&url)).send().await;
         self.token = None;
         SavedSession::clear();
+    }
+
+    pub async fn ping(&self) -> ServerPingStatus {
+        let url = format!("{}/api/test", self.base_url);
+        let resp = match self.apply_auth(self.client.get(&url)).send().await {
+            Ok(r) => r,
+            Err(e) => return ServerPingStatus::Unreachable(e.to_string()),
+        };
+
+        if !resp.status().is_success() {
+            return ServerPingStatus::Unreachable(format!("HTTP {}", resp.status()));
+        }
+
+        match resp.json::<TestEndpointResponse>().await {
+            Ok(data) if data.authenticated => ServerPingStatus::Authenticated {
+                username: data.username,
+            },
+            Ok(_) => ServerPingStatus::Unauthenticated,
+            Err(e) => ServerPingStatus::Unreachable(format!("Invalid response: {}", e)),
+        }
     }
 
     pub async fn get_torrents(&self) -> Result<(Vec<TorrentItem>, bool)> {

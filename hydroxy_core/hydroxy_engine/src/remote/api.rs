@@ -206,24 +206,32 @@ pub async fn logout_handler(
     )
 }
 
-pub async fn auth_status_handler(
+pub async fn test_endpoint(
     State(state): State<Arc<ServerState>>,
     req: Request,
 ) -> impl IntoResponse {
-    let candidates = extract_all_tokens(&req);
-    let active = state.active_sessions.read().unwrap();
-    let matched_token = candidates
-        .iter()
-        .find(|t| active.contains(*t))
-        .cloned()
-        .or_else(|| candidates.into_iter().next())
-        .unwrap_or_default();
-    drop(active);
+    if is_authenticated(&state, &req) {
+        Json(serde_json::json!({
+            "status": "ok",
+            "message": "Hello, from RPC Server.",
+            "authenticated": true,
+            "username": state.remote_config.username
+        }))
+    } else {
+        Json(serde_json::json!({
+            "status": "ok",
+            "message": "Hello, from RPC Server.",
+            "authenticated": false
+        }))
+    }
+}
 
+pub async fn auth_status_handler(
+    State(state): State<Arc<ServerState>>,
+) -> impl IntoResponse {
     Json(serde_json::json!({
         "authenticated": true,
-        "username": state.remote_config.username,
-        "token": matched_token
+        "username": state.remote_config.username
     }))
 }
 
@@ -1860,6 +1868,66 @@ mod tests {
             .unwrap();
 
         assert!(!is_authenticated(&state, &req_wrong));
+    }
+
+    #[tokio::test]
+    async fn test_endpoint_reports_server_and_auth_status() {
+        let state = Arc::new(create_test_state());
+        let token = "valid_ping_token";
+        state.add_session(token);
+
+        // Unauthenticated request -> 200 OK with authenticated: false
+        let req_unauth = Request::builder()
+            .uri("/api/test")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let resp_unauth = test_endpoint(State(state.clone()), req_unauth)
+            .await
+            .into_response();
+        assert_eq!(resp_unauth.status(), StatusCode::OK);
+        let body_bytes = axum::body::to_bytes(resp_unauth.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json_unauth: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
+        assert_eq!(json_unauth["status"], "ok");
+        assert_eq!(json_unauth["authenticated"], false);
+        assert!(json_unauth.get("token").is_none());
+
+        // Invalid token -> 200 OK with authenticated: false
+        let req_bad = Request::builder()
+            .uri("/api/test")
+            .header("Authorization", "Bearer wrong_token")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let resp_bad = test_endpoint(State(state.clone()), req_bad)
+            .await
+            .into_response();
+        assert_eq!(resp_bad.status(), StatusCode::OK);
+        let body_bytes = axum::body::to_bytes(resp_bad.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json_bad: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
+        assert_eq!(json_bad["status"], "ok");
+        assert_eq!(json_bad["authenticated"], false);
+
+        // Valid Bearer token -> 200 OK with authenticated: true, username (never echoes token)
+        let req_auth = Request::builder()
+            .uri("/api/test")
+            .header("Authorization", format!("Bearer {}", token))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let resp_auth = test_endpoint(State(state.clone()), req_auth)
+            .await
+            .into_response();
+        assert_eq!(resp_auth.status(), StatusCode::OK);
+        let body_bytes = axum::body::to_bytes(resp_auth.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json_auth: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
+        assert_eq!(json_auth["status"], "ok");
+        assert_eq!(json_auth["authenticated"], true);
+        assert_eq!(json_auth["username"], "admin");
+        assert!(json_auth.get("token").is_none());
     }
 
     #[tokio::test]

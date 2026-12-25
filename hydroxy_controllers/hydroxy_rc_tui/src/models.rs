@@ -15,6 +15,16 @@ pub struct LoginResponse {
     pub username: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct TestEndpointResponse {
+    #[allow(dead_code)]
+    pub status: String,
+    #[serde(default)]
+    pub authenticated: bool,
+    #[serde(default)]
+    pub username: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct TorrentItem {
     pub info_hash: String,

@@ -25,6 +25,8 @@ class _InitialScreenState extends State<InitialScreen> {
   final _passwordFocusNode = FocusNode();
 
   List<SavedAccount> _savedAccounts = [];
+  final Map<String, ServerPingStatus> _accountPingStatuses = {};
+  bool _isPingingAccounts = false;
   bool _showManualForm = false;
   SavedAccount? _reauthAccount;
   String? _connectingAccountId;
@@ -55,12 +57,13 @@ class _InitialScreenState extends State<InitialScreen> {
           username: active.username,
         );
 
-        final isValid = await ApiClient.instance.checkAuthStatus();
+        final ping = await ApiClient.instance.testConnection();
         if (!mounted) return;
-        if (isValid) {
+        _accountPingStatuses[active.id] = ping.status;
+        if (ping.isAuthenticated) {
           Navigator.pushReplacementNamed(context, RoutesName.mainScreen);
           return;
-        } else {
+        } else if (ping.status == ServerPingStatus.unauthenticated) {
           final updated = await SessionStorage.clearAccountToken(
             active.id,
             clearActive: true,
@@ -71,6 +74,13 @@ class _InitialScreenState extends State<InitialScreen> {
           _showManualForm = true;
           _errorMessage =
               'Session expired for ${active.displayLabel}. Enter password to reconnect.';
+        } else {
+          // Server is offline/unreachable: preserve saved token so user can
+          // reconnect once the daemon is back online without re-entering password.
+          _errorMessage = formatConnectionError(
+            ping.error ?? 'Connection failed',
+            active.serverHostUrl,
+          );
         }
       } else if (_savedAccounts.isEmpty) {
         _showManualForm = true;
@@ -82,6 +92,33 @@ class _InitialScreenState extends State<InitialScreen> {
     if (mounted) {
       setState(() {
         _isCheckingSession = false;
+      });
+      _pingSavedAccounts();
+    }
+  }
+
+  Future<void> _pingSavedAccounts() async {
+    if (_savedAccounts.isEmpty || _isPingingAccounts) return;
+    setState(() {
+      _isPingingAccounts = true;
+    });
+    final accounts = List<SavedAccount>.from(_savedAccounts);
+    await Future.wait(
+      accounts.map((account) async {
+        final result = await ApiClient.instance.pingEndpoint(
+          serverHostUrl: account.serverHostUrl,
+          authToken: account.hasToken ? account.authToken : null,
+        );
+        if (mounted) {
+          setState(() {
+            _accountPingStatuses[account.id] = result.status;
+          });
+        }
+      }),
+    );
+    if (mounted) {
+      setState(() {
+        _isPingingAccounts = false;
       });
     }
   }
@@ -136,12 +173,25 @@ class _InitialScreenState extends State<InitialScreen> {
         authToken: account.authToken,
         username: account.username,
       );
-      final isValid = await ApiClient.instance.checkAuthStatus();
+      final ping = await ApiClient.instance.testConnection();
       if (!mounted) return;
-      if (isValid) {
+      setState(() {
+        _accountPingStatuses[account.id] = ping.status;
+      });
+      if (ping.isAuthenticated) {
         await SessionStorage.setActiveAccount(account.id);
         if (!mounted) return;
         Navigator.pushReplacementNamed(context, RoutesName.mainScreen);
+        return;
+      }
+
+      if (ping.status == ServerPingStatus.unreachable) {
+        setState(() {
+          _errorMessage = formatConnectionError(
+            ping.error ?? 'Connection failed',
+            account.serverHostUrl,
+          );
+        });
         return;
       }
 
@@ -489,11 +539,35 @@ class _InitialScreenState extends State<InitialScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!isCompact) ...[
-            Text(
-              'Choose an Account',
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Choose an Account',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Refresh server status',
+                  iconSize: 18,
+                  onPressed: _isPingingAccounts ? null : _pingSavedAccounts,
+                  icon: _isPingingAccounts
+                      ? SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: theme.colorScheme.primary,
+                          ),
+                        )
+                      : Icon(
+                          Icons.refresh_rounded,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                ),
+              ],
             ),
             const SizedBox(height: 6),
             Text(
@@ -770,12 +844,33 @@ class _InitialScreenState extends State<InitialScreen> {
         itemBuilder: (context, index) {
           final account = _savedAccounts[index];
           final isConnecting = _connectingAccountId == account.id;
+          final pingStatus = _accountPingStatuses[account.id];
           final subtitle = account.username.isNotEmpty
               ? '${account.username} @ ${account.serverHostUrl}'
               : account.serverHostUrl;
-          final accentColor = account.hasToken
-              ? colors.accentGreenColor
-              : colors.accentBlueColor;
+          final Color accentColor;
+          final String statusBadge;
+          if (pingStatus == ServerPingStatus.authenticated) {
+            accentColor = colors.accentGreenColor;
+            statusBadge = 'Online • Ready';
+          } else if (pingStatus == ServerPingStatus.unauthenticated) {
+            accentColor = account.hasToken
+                ? colors.accentAmberColor
+                : colors.accentBlueColor;
+            statusBadge = account.hasToken
+                ? 'Online • Expired'
+                : 'Online • Sign in';
+          } else if (pingStatus == ServerPingStatus.unreachable) {
+            accentColor = colors.accentRedColor;
+            statusBadge = 'Offline';
+          } else {
+            accentColor = account.hasToken
+                ? colors.accentGreenColor
+                : colors.accentBlueColor;
+            statusBadge = _isPingingAccounts
+                ? 'Checking...'
+                : (account.hasToken ? 'Ready' : 'Sign in');
+          }
           final initial = account.displayLabel.isNotEmpty
               ? account.displayLabel[0].toUpperCase()
               : 'H';
@@ -864,7 +959,7 @@ class _InitialScreenState extends State<InitialScreen> {
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: Text(
-                                  account.hasToken ? 'Ready' : 'Sign in',
+                                  statusBadge,
                                   style: TextStyle(
                                     color: accentColor,
                                     fontSize: 10,

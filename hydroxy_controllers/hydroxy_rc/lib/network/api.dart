@@ -8,6 +8,32 @@ import 'package:hydroxy_cui/hydroxy_cui.dart';
 
 typedef DaemonConnectionState = BackendConnectionState;
 
+enum ServerPingStatus {
+  /// Server is reachable and the supplied session/token is valid.
+  authenticated,
+
+  /// Server is reachable, but no valid session/token is active.
+  unauthenticated,
+
+  /// Server could not be reached (offline, timeout, or non-200).
+  unreachable,
+}
+
+class ServerPingResult {
+  final ServerPingStatus status;
+  final String? username;
+  final Object? error;
+
+  const ServerPingResult({
+    required this.status,
+    this.username,
+    this.error,
+  });
+
+  bool get isOnline => status != ServerPingStatus.unreachable;
+  bool get isAuthenticated => status == ServerPingStatus.authenticated;
+}
+
 class HttpDaemonBackend extends HydroxyBackend {
   @override
   String get appTitle => 'Hydroxy RC';
@@ -196,6 +222,7 @@ class ApiClient {
   static ApiClient get instance => _instance;
 
   String? _authToken;
+  bool _isSessionAuthenticated = false;
   String _baseUrl = 'http://127.0.0.1:10000';
   String? _username;
   late final Dio dio;
@@ -274,7 +301,8 @@ class ApiClient {
   String get baseUrl => _baseUrl;
   String? get authToken => _authToken;
   String? get username => _username;
-  bool get isAuthenticated => _authToken != null && _authToken!.isNotEmpty;
+  bool get isAuthenticated =>
+      _isSessionAuthenticated || (_authToken != null && _authToken!.isNotEmpty);
 
   static String _detectInitialBaseUrl() {
     if (kIsWeb) {
@@ -288,7 +316,7 @@ class ApiClient {
     return 'http://127.0.0.1:10000';
   }
 
-  void setBaseUrl(String url) {
+  static String normalizeBaseUrl(String url) {
     var trimmed = url.trim();
     if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
       trimmed = 'http://$trimmed';
@@ -296,7 +324,11 @@ class ApiClient {
     while (trimmed.endsWith('/')) {
       trimmed = trimmed.substring(0, trimmed.length - 1);
     }
-    _baseUrl = trimmed;
+    return trimmed;
+  }
+
+  void setBaseUrl(String url) {
+    _baseUrl = normalizeBaseUrl(url);
     dio.options.baseUrl = _baseUrl;
   }
 
@@ -307,6 +339,7 @@ class ApiClient {
   }) {
     setBaseUrl(serverHostUrl);
     _authToken = authToken;
+    _isSessionAuthenticated = authToken.isNotEmpty;
     _username = username;
   }
 
@@ -336,6 +369,7 @@ class ApiClient {
       if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
         final data = response.data as Map<String, dynamic>;
         _authToken = data['token']?.toString();
+        _isSessionAuthenticated = true;
         _username = data['username']?.toString() ?? username;
         return true;
       }
@@ -353,6 +387,7 @@ class ApiClient {
   /// can switch back to this saved account in one click.
   Future<void> switchAccount() async {
     _authToken = null;
+    _isSessionAuthenticated = false;
     _username = null;
     resetConnectionState();
     await SessionStorage.setActiveAccount(null);
@@ -370,34 +405,111 @@ class ApiClient {
       // Ignore network errors on logout
     } finally {
       _authToken = null;
+      _isSessionAuthenticated = false;
       _username = null;
       resetConnectionState();
       await SessionStorage.clearActiveSession();
     }
   }
 
-  Future<bool> checkAuthStatus() async {
+  /// Pings `GET /api/test` on the currently configured server to check both
+  /// server reachability and whether the current session/token is valid.
+  Future<ServerPingResult> testConnection({
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
     try {
       final response = await dio.get(
-        '$_baseUrl/api/auth/status',
+        '$_baseUrl/api/test',
         options: Options(
+          sendTimeout: timeout,
+          receiveTimeout: timeout,
           validateStatus: (status) => status != null && status < 500,
           extra: {'withCredentials': true},
         ),
       );
       if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
         final data = response.data as Map<String, dynamic>;
-        final token = data['token']?.toString();
-        if (token != null && token.isNotEmpty) {
-          _authToken = token;
+        final isAuth = data['authenticated'] == true;
+        if (isAuth) {
+          _isSessionAuthenticated = true;
+          final user = data['username']?.toString();
+          if (user != null && user.isNotEmpty) {
+            _username = user;
+          }
+          return ServerPingResult(
+            status: ServerPingStatus.authenticated,
+            username: _username,
+          );
         }
-        _username = data['username']?.toString() ?? _username;
-        return true;
+        _isSessionAuthenticated = false;
+        return const ServerPingResult(status: ServerPingStatus.unauthenticated);
       }
-      return false;
-    } catch (_) {
-      return false;
+      return ServerPingResult(
+        status: ServerPingStatus.unreachable,
+        error: 'HTTP ${response.statusCode}',
+      );
+    } catch (e) {
+      return ServerPingResult(
+        status: ServerPingStatus.unreachable,
+        error: e,
+      );
     }
+  }
+
+  /// Pings `GET /api/test` on an arbitrary server without mutating the active
+  /// [ApiClient] state (used for probing saved accounts in the background).
+  Future<ServerPingResult> pingEndpoint({
+    required String serverHostUrl,
+    String? authToken,
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    final normalized = normalizeBaseUrl(serverHostUrl);
+    final probeDio = Dio(BaseOptions(
+      connectTimeout: timeout,
+      receiveTimeout: timeout,
+      sendTimeout: timeout,
+    ));
+    try {
+      final headers = <String, dynamic>{};
+      if (authToken != null && authToken.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $authToken';
+        headers['X-Hydroxy-Token'] = authToken;
+      }
+      final response = await probeDio.get(
+        '$normalized/api/test',
+        options: Options(
+          headers: headers,
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
+        final data = response.data as Map<String, dynamic>;
+        final isAuth = data['authenticated'] == true;
+        if (isAuth) {
+          return ServerPingResult(
+            status: ServerPingStatus.authenticated,
+            username: data['username']?.toString(),
+          );
+        }
+        return const ServerPingResult(status: ServerPingStatus.unauthenticated);
+      }
+      return ServerPingResult(
+        status: ServerPingStatus.unreachable,
+        error: 'HTTP ${response.statusCode}',
+      );
+    } catch (e) {
+      return ServerPingResult(
+        status: ServerPingStatus.unreachable,
+        error: e,
+      );
+    } finally {
+      probeDio.close();
+    }
+  }
+
+  Future<bool> checkAuthStatus() async {
+    final result = await testConnection();
+    return result.isAuthenticated;
   }
 }
 

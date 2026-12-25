@@ -39,11 +39,17 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Future<void> _checkExistingSession() async {
     try {
-      final isAuthenticated = await ApiClient.instance.checkAuthStatus();
+      final ping = await ApiClient.instance.testConnection();
       if (!mounted) return;
-      if (isAuthenticated) {
+      if (ping.isAuthenticated) {
         Navigator.pushReplacementNamed(context, RoutesName.mainScreen);
         return;
+      }
+      if (ping.status == ServerPingStatus.unreachable) {
+        _errorMessage = formatConnectionError(
+          ping.error ?? 'Connection failed',
+          ApiClient.instance.baseUrl,
+        );
       }
     } catch (_) {}
     if (mounted) {

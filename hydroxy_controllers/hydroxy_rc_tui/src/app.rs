@@ -6,7 +6,7 @@ use std::{
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
-    api::{ApiClient, SavedSession},
+    api::{ApiClient, SavedSession, ServerPingStatus},
     config::TuiConfig,
     models::{LogLevel, ParsedLogLine, StorageTargetItem, SystemStats, TorrentDetail, TorrentItem},
     theme::ThemeKind,
@@ -767,12 +767,51 @@ impl App {
                 self.api.set_base_url(&url);
                 if self.api.login(&user, &pass).await.is_ok() {
                     self.is_authenticated = true;
+                    self.connection_state = ConnectionState::Connected;
                     self.modal = ModalState::None;
                     self.login_error = None;
                 }
             }
             if !self.is_authenticated {
-                return;
+                match self.api.ping().await {
+                    ServerPingStatus::Authenticated { username } => {
+                        if let Some(u) = username.filter(|u| !u.is_empty()) {
+                            self.api.username = Some(u);
+                        }
+                        self.is_authenticated = true;
+                        self.connection_state = ConnectionState::Connected;
+                        self.modal = ModalState::None;
+                        self.login_error = None;
+                    }
+                    ServerPingStatus::Unauthenticated => {
+                        self.connection_state = ConnectionState::Connected;
+                        return;
+                    }
+                    ServerPingStatus::Unreachable(_) => {
+                        self.connection_state = ConnectionState::Disconnected;
+                        return;
+                    }
+                }
+            }
+        }
+
+        if self.connection_state != ConnectionState::Connected {
+            match self.api.ping().await {
+                ServerPingStatus::Authenticated { .. } => {
+                    self.connection_state = ConnectionState::Connected;
+                }
+                ServerPingStatus::Unauthenticated => {
+                    self.connection_state = ConnectionState::Connected;
+                    self.is_authenticated = false;
+                    self.modal = ModalState::Login;
+                    self.login_error =
+                        Some("Session expired or unauthorized. Please log in.".to_string());
+                    return;
+                }
+                ServerPingStatus::Unreachable(_) => {
+                    self.connection_state = ConnectionState::Disconnected;
+                    return;
+                }
             }
         }
 

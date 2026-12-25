@@ -1,13 +1,11 @@
 use std::{net::IpAddr, sync::Arc};
 
 use axum::{
-    Json, Router,
+    Router,
     extract::DefaultBodyLimit,
-    response::IntoResponse,
     routing::{get, post},
 };
 use hydroxy_config::{HydroxyConfig, RemoteConfig};
-use serde_json::json;
 use tokio::{fs, net::TcpListener};
 use tower_http::{
     cors::CorsLayer,
@@ -23,7 +21,7 @@ use crate::{
         get_minor_logs, get_storages, get_system_stats, get_torrent_detail, get_torrents,
         login_handler, logout_handler, pause_torrent, reannounce_torrent, recheck_torrent,
         remove_torrent, resume_torrent, set_file_priorities_handler, set_sequential_download,
-        shutdown_daemon, unsubscribe_minor_logs, upload_torrent_handler,
+        shutdown_daemon, test_endpoint, unsubscribe_minor_logs, upload_torrent_handler,
     },
     stats::stats_registry::StatsRegistry,
 };
@@ -148,11 +146,4 @@ pub async fn start_server(
     axum::serve(listener, app).await?;
 
     Ok(())
-}
-
-async fn test_endpoint() -> impl IntoResponse {
-    Json(json!({
-        "status": "ok",
-        "message": "Hello, from RPC Server."
-    }))
 }
