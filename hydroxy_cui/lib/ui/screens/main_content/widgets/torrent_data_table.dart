@@ -27,6 +27,7 @@ class TorrentDataTable extends StatelessWidget {
   final void Function(List<TorrentStructure> torrents)? onRecheckTorrents;
   final void Function(List<TorrentStructure> torrents, bool enable)?
   onToggleSequentialTorrents;
+  final void Function(List<TorrentStructure> torrents)? onSetLimitsTorrents;
   final void Function(List<TorrentStructure> torrents)? onRemoveTorrents;
 
   const TorrentDataTable({
@@ -49,6 +50,7 @@ class TorrentDataTable extends StatelessWidget {
     this.onReannounceTorrents,
     this.onRecheckTorrents,
     this.onToggleSequentialTorrents,
+    this.onSetLimitsTorrents,
     this.onRemoveTorrents,
   });
 
@@ -204,6 +206,26 @@ class TorrentDataTable extends StatelessWidget {
               ],
             ),
           ),
+          PopupMenuItem<String>(
+            value: 'limits',
+            child: Row(
+              children: [
+                Icon(
+                  Icons.speed_rounded,
+                  color: colors.accentBlueColor,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Torrent Limits ($count)...',
+                  style: TextStyle(
+                    color: colors.tablePrimaryTextColor,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
           PopupMenuDivider(height: 1),
           PopupMenuItem<String>(
             value: 'remove',
@@ -331,6 +353,26 @@ class TorrentDataTable extends StatelessWidget {
               ],
             ),
           ),
+          PopupMenuItem<String>(
+            value: 'limits',
+            child: Row(
+              children: [
+                Icon(
+                  Icons.speed_rounded,
+                  color: colors.accentBlueColor,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Torrent Limits...',
+                  style: TextStyle(
+                    color: colors.tablePrimaryTextColor,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
           PopupMenuDivider(height: 1),
           PopupMenuItem<String>(
             value: 'remove',
@@ -377,6 +419,9 @@ class TorrentDataTable extends StatelessWidget {
             targetTorrents,
             !singleTorrent.sequential,
           );
+          break;
+        case 'limits':
+          onSetLimitsTorrents?.call(targetTorrents);
           break;
         case 'remove':
           onRemoveTorrents?.call(targetTorrents);

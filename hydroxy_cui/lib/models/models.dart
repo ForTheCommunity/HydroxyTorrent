@@ -25,6 +25,9 @@ class TorrentStructure {
   final String totalPieces;
   final String completedPieces;
   final bool sequential;
+  final int maxDownloadSpeedKbps;
+  final int maxUploadSpeedKbps;
+  final int maxPeers;
 
   TorrentStructure({
     required this.infoHash,
@@ -42,6 +45,9 @@ class TorrentStructure {
     required this.totalPieces,
     required this.completedPieces,
     this.sequential = false,
+    this.maxDownloadSpeedKbps = 0,
+    this.maxUploadSpeedKbps = 0,
+    this.maxPeers = 0,
   });
 
   factory TorrentStructure.fromJson(Map<String, dynamic> json) {
@@ -61,6 +67,11 @@ class TorrentStructure {
       totalPieces: json['total_pieces']?.toString() ?? '0',
       completedPieces: json['completed_pieces']?.toString() ?? '0',
       sequential: json['sequential'] == true,
+      maxDownloadSpeedKbps:
+          (json['max_download_speed_kbps'] as num?)?.toInt() ?? 0,
+      maxUploadSpeedKbps:
+          (json['max_upload_speed_kbps'] as num?)?.toInt() ?? 0,
+      maxPeers: (json['max_peers'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -261,6 +272,9 @@ class TorrentDetailApiItem {
   final int totalPieces;
   final int completedPieces;
   final bool sequential;
+  final int maxDownloadSpeedKbps;
+  final int maxUploadSpeedKbps;
+  final int maxPeers;
   final String pieces;
   final List<PeerStatsSnapshot> peerList;
   final List<TrackerStatsSnapshot> trackers;
@@ -281,6 +295,9 @@ class TorrentDetailApiItem {
     required this.totalPieces,
     required this.completedPieces,
     this.sequential = false,
+    this.maxDownloadSpeedKbps = 0,
+    this.maxUploadSpeedKbps = 0,
+    this.maxPeers = 0,
     this.pieces = '',
     required this.peerList,
     this.trackers = const [],
@@ -306,6 +323,11 @@ class TorrentDetailApiItem {
       totalPieces: (json['total_pieces'] as num?)?.toInt() ?? 0,
       completedPieces: (json['completed_pieces'] as num?)?.toInt() ?? 0,
       sequential: json['sequential'] == true,
+      maxDownloadSpeedKbps:
+          (json['max_download_speed_kbps'] as num?)?.toInt() ?? 0,
+      maxUploadSpeedKbps:
+          (json['max_upload_speed_kbps'] as num?)?.toInt() ?? 0,
+      maxPeers: (json['max_peers'] as num?)?.toInt() ?? 0,
       pieces: json['pieces']?.toString() ?? '',
       peerList: rawPeers
           .map(

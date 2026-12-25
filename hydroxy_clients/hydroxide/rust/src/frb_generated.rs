@@ -28,7 +28,7 @@
 // Section: imports
 
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
-use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 // Section: boilerplate
@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 574154417;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1438334666;
 
 // Section: executor
 
@@ -797,6 +797,47 @@ fn wire__crate__api__commands__set_sequential_cmd_impl(
         },
     )
 }
+fn wire__crate__api__commands__set_torrent_limits_cmd_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_torrent_limits_cmd",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_info_hash = <String>::sse_decode(&mut deserializer);
+            let api_max_download_speed_kbps = <u64>::sse_decode(&mut deserializer);
+            let api_max_upload_speed_kbps = <u64>::sse_decode(&mut deserializer);
+            let api_max_peers = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::commands::set_torrent_limits_cmd(
+                        api_info_hash,
+                        api_max_download_speed_kbps,
+                        api_max_upload_speed_kbps,
+                        api_max_peers,
+                    ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__lifecycle__shutdown_hydroxide_engine_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1066,6 +1107,9 @@ impl SseDecode for crate::api::types::FrbTorrentDetail {
         let mut var_totalPieces = <usize>::sse_decode(deserializer);
         let mut var_completedPieces = <usize>::sse_decode(deserializer);
         let mut var_sequential = <bool>::sse_decode(deserializer);
+        let mut var_maxDownloadSpeedKbps = <u64>::sse_decode(deserializer);
+        let mut var_maxUploadSpeedKbps = <u64>::sse_decode(deserializer);
+        let mut var_maxPeers = <usize>::sse_decode(deserializer);
         let mut var_pieces = <String>::sse_decode(deserializer);
         let mut var_peerList = <Vec<crate::api::types::FrbPeerStats>>::sse_decode(deserializer);
         let mut var_trackers = <Vec<crate::api::types::FrbTrackerStats>>::sse_decode(deserializer);
@@ -1085,6 +1129,9 @@ impl SseDecode for crate::api::types::FrbTorrentDetail {
             total_pieces: var_totalPieces,
             completed_pieces: var_completedPieces,
             sequential: var_sequential,
+            max_download_speed_kbps: var_maxDownloadSpeedKbps,
+            max_upload_speed_kbps: var_maxUploadSpeedKbps,
+            max_peers: var_maxPeers,
             pieces: var_pieces,
             peer_list: var_peerList,
             trackers: var_trackers,
@@ -1131,6 +1178,9 @@ impl SseDecode for crate::api::types::FrbTorrentItem {
         let mut var_totalPieces = <usize>::sse_decode(deserializer);
         let mut var_completedPieces = <usize>::sse_decode(deserializer);
         let mut var_sequential = <bool>::sse_decode(deserializer);
+        let mut var_maxDownloadSpeedKbps = <u64>::sse_decode(deserializer);
+        let mut var_maxUploadSpeedKbps = <u64>::sse_decode(deserializer);
+        let mut var_maxPeers = <usize>::sse_decode(deserializer);
         return crate::api::types::FrbTorrentItem {
             info_hash: var_infoHash,
             name: var_name,
@@ -1147,6 +1197,9 @@ impl SseDecode for crate::api::types::FrbTorrentItem {
             total_pieces: var_totalPieces,
             completed_pieces: var_completedPieces,
             sequential: var_sequential,
+            max_download_speed_kbps: var_maxDownloadSpeedKbps,
+            max_upload_speed_kbps: var_maxUploadSpeedKbps,
+            max_peers: var_maxPeers,
         };
     }
 }
@@ -1434,19 +1487,25 @@ fn pde_ffi_dispatcher_primary_impl(
         21 => {
             wire__crate__api__commands__set_sequential_cmd_impl(port, ptr, rust_vec_len, data_len)
         }
-        22 => wire__crate__api__lifecycle__shutdown_hydroxide_engine_impl(
+        22 => wire__crate__api__commands__set_torrent_limits_cmd_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__lifecycle__start_hydroxide_engine_impl(
+        23 => wire__crate__api__lifecycle__shutdown_hydroxide_engine_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => wire__crate__api__queries__unsubscribe_minor_logs_impl(
+        24 => wire__crate__api__lifecycle__start_hydroxide_engine_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        25 => wire__crate__api__queries__unsubscribe_minor_logs_impl(
             port,
             ptr,
             rust_vec_len,
@@ -1617,6 +1676,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::FrbTorrentDetail {
             self.total_pieces.into_into_dart().into_dart(),
             self.completed_pieces.into_into_dart().into_dart(),
             self.sequential.into_into_dart().into_dart(),
+            self.max_download_speed_kbps.into_into_dart().into_dart(),
+            self.max_upload_speed_kbps.into_into_dart().into_dart(),
+            self.max_peers.into_into_dart().into_dart(),
             self.pieces.into_into_dart().into_dart(),
             self.peer_list.into_into_dart().into_dart(),
             self.trackers.into_into_dart().into_dart(),
@@ -1680,6 +1742,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::FrbTorrentItem {
             self.total_pieces.into_into_dart().into_dart(),
             self.completed_pieces.into_into_dart().into_dart(),
             self.sequential.into_into_dart().into_dart(),
+            self.max_download_speed_kbps.into_into_dart().into_dart(),
+            self.max_upload_speed_kbps.into_into_dart().into_dart(),
+            self.max_peers.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -1837,6 +1902,9 @@ impl SseEncode for crate::api::types::FrbTorrentDetail {
         <usize>::sse_encode(self.total_pieces, serializer);
         <usize>::sse_encode(self.completed_pieces, serializer);
         <bool>::sse_encode(self.sequential, serializer);
+        <u64>::sse_encode(self.max_download_speed_kbps, serializer);
+        <u64>::sse_encode(self.max_upload_speed_kbps, serializer);
+        <usize>::sse_encode(self.max_peers, serializer);
         <String>::sse_encode(self.pieces, serializer);
         <Vec<crate::api::types::FrbPeerStats>>::sse_encode(self.peer_list, serializer);
         <Vec<crate::api::types::FrbTrackerStats>>::sse_encode(self.trackers, serializer);
@@ -1874,6 +1942,9 @@ impl SseEncode for crate::api::types::FrbTorrentItem {
         <usize>::sse_encode(self.total_pieces, serializer);
         <usize>::sse_encode(self.completed_pieces, serializer);
         <bool>::sse_encode(self.sequential, serializer);
+        <u64>::sse_encode(self.max_download_speed_kbps, serializer);
+        <u64>::sse_encode(self.max_upload_speed_kbps, serializer);
+        <usize>::sse_encode(self.max_peers, serializer);
     }
 }
 
@@ -2070,7 +2141,7 @@ mod io {
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
-    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate
@@ -2094,7 +2165,7 @@ mod web {
     };
     use flutter_rust_bridge::for_generated::wasm_bindgen;
     use flutter_rust_bridge::for_generated::wasm_bindgen::prelude::*;
-    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate

@@ -9,6 +9,7 @@ import 'package:hydroxy_cui/ui/screens/main_content/models/torrent_structure_ext
 import 'package:hydroxy_cui/ui/screens/main_content/widgets/torrent_data_table.dart';
 import 'package:hydroxy_cui/ui/screens/main_content/widgets/torrent_details_panel.dart';
 import 'package:hydroxy_cui/ui/widgets/delete_verification_dialog.dart';
+import 'package:hydroxy_cui/ui/widgets/torrent_limits_dialog.dart';
 
 class TorrentDashboardScreen extends StatefulWidget {
   final String? filter;
@@ -439,6 +440,50 @@ class _TorrentDashboardScreenState extends State<TorrentDashboardScreen> {
           ),
           duration: const Duration(seconds: 2),
           backgroundColor: colors.snackBarBackgroundColor,
+        ),
+      );
+      context.read<TorrentsBloc>().add(const TorrentsEvent.fetch());
+    }
+  }
+
+  Future<void> _setLimitsTorrents(List<TorrentStructure> torrents) async {
+    if (torrents.isEmpty) return;
+    final result = await TorrentLimitsDialog.showForTorrents(context, torrents);
+    if (result == null || !mounted) return;
+
+    final backend = context.read<HydroxyBackend>();
+    final colors = context.appColors;
+    final results = await Future.wait(
+      torrents.map(
+        (t) => backend.setTorrentLimits(
+          infoHash: t.infoHash,
+          maxDownloadSpeedKbps: result.maxDownloadSpeedKbps,
+          maxUploadSpeedKbps: result.maxUploadSpeedKbps,
+          maxPeers: result.maxPeers,
+        ),
+      ),
+    );
+    final updated = results.where((r) => r).length;
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            torrents.length == 1
+                ? 'Updated limits for "${torrents.first.name}"'
+                : 'Updated limits for $updated torrent(s)',
+            style: TextStyle(
+              color: colors.snackBarTextColor,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          duration: const Duration(seconds: 2),
+          backgroundColor: colors.snackBarBackgroundColor,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(color: colors.popupMenuBorderColor),
+          ),
         ),
       );
       context.read<TorrentsBloc>().add(const TorrentsEvent.fetch());
@@ -1028,6 +1073,7 @@ class _TorrentDashboardScreenState extends State<TorrentDashboardScreen> {
                 onReannounceTorrents: _reannounceTorrents,
                 onRecheckTorrents: _recheckTorrents,
                 onToggleSequentialTorrents: _toggleSequentialTorrents,
+                onSetLimitsTorrents: _setLimitsTorrents,
                 onRemoveTorrents: _removeTorrents,
               );
             },

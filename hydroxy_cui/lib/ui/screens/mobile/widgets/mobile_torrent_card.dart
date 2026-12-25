@@ -6,6 +6,7 @@ import 'package:hydroxy_cui/backend/hydroxy_backend.dart';
 import 'package:hydroxy_cui/models/models.dart';
 import 'package:hydroxy_cui/state/torrents_bloc/torrents_bloc.dart';
 import 'package:hydroxy_cui/ui/screens/main_content/models/torrent_structure_ext.dart';
+import 'package:hydroxy_cui/ui/widgets/torrent_limits_dialog.dart';
 
 class MobileTorrentCard extends StatelessWidget {
   final TorrentStructure torrent;
@@ -103,6 +104,41 @@ class MobileTorrentCard extends StatelessWidget {
         SnackBar(
           content: Text(
             'Sequential download for "${torrent.name}" ${enable ? "Enabled" : "Disabled"}',
+            style: TextStyle(
+              color: colors.snackBarTextColor,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          duration: const Duration(seconds: 2),
+          backgroundColor: colors.snackBarBackgroundColor,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(color: colors.popupMenuBorderColor),
+          ),
+        ),
+      );
+      context.read<TorrentsBloc>().add(const TorrentsEvent.fetch());
+    }
+  }
+
+  Future<void> _editLimits(BuildContext context) async {
+    final result = await TorrentLimitsDialog.showForTorrent(context, torrent);
+    if (result == null || !context.mounted) return;
+    final backend = context.read<HydroxyBackend>();
+    final colors = context.appColors;
+    await backend.setTorrentLimits(
+      infoHash: torrent.infoHash,
+      maxDownloadSpeedKbps: result.maxDownloadSpeedKbps,
+      maxUploadSpeedKbps: result.maxUploadSpeedKbps,
+      maxPeers: result.maxPeers,
+    );
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Updated limits for "${torrent.name}"',
             style: TextStyle(
               color: colors.snackBarTextColor,
               fontSize: 13,
@@ -499,6 +535,9 @@ class MobileTorrentCard extends StatelessWidget {
                         case 'sequential':
                           _toggleSequential(context);
                           break;
+                        case 'limits':
+                          _editLimits(context);
+                          break;
                         case 'reannounce':
                           _reannounce(context);
                           break;
@@ -547,6 +586,26 @@ class MobileTorrentCard extends StatelessWidget {
                               torrent.sequential
                                   ? 'Disable Sequential'
                                   : 'Enable Sequential',
+                              style: TextStyle(
+                                color: colors.tablePrimaryTextColor,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'limits',
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.speed_rounded,
+                              size: 16,
+                              color: colors.accentBlueColor,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              'Torrent Limits',
                               style: TextStyle(
                                 color: colors.tablePrimaryTextColor,
                                 fontSize: 13,

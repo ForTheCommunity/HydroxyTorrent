@@ -16,6 +16,7 @@ import 'package:hydroxy_cui/ui/screens/main_content/widgets/tabs/torrent_tracker
 import 'package:hydroxy_cui/ui/screens/main_content/widgets/torrent_piece_map.dart';
 import 'package:hydroxy_cui/ui/widgets/delete_verification_dialog.dart';
 import 'package:hydroxy_cui/ui/widgets/info_card.dart';
+import 'package:hydroxy_cui/ui/widgets/torrent_limits_dialog.dart';
 
 class MobileTorrentDetailsScreen extends StatefulWidget {
   final TorrentStructure initialTorrent;
@@ -97,6 +98,41 @@ class _MobileTorrentDetailsScreenState extends State<MobileTorrentDetailsScreen>
         SnackBar(
           content: Text(
             'Sequential download ${enable ? "Enabled" : "Disabled"}',
+            style: TextStyle(
+              color: colors.snackBarTextColor,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          duration: const Duration(seconds: 2),
+          backgroundColor: colors.snackBarBackgroundColor,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(color: colors.popupMenuBorderColor),
+          ),
+        ),
+      );
+      context.read<TorrentsBloc>().add(const TorrentsEvent.fetch());
+    }
+  }
+
+  Future<void> _editLimits() async {
+    final result = await TorrentLimitsDialog.showForTorrent(context, _torrent);
+    if (result == null || !mounted) return;
+    final backend = context.read<HydroxyBackend>();
+    final colors = context.appColors;
+    await backend.setTorrentLimits(
+      infoHash: _torrent.infoHash,
+      maxDownloadSpeedKbps: result.maxDownloadSpeedKbps,
+      maxUploadSpeedKbps: result.maxUploadSpeedKbps,
+      maxPeers: result.maxPeers,
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Updated limits for "${_torrent.name}"',
             style: TextStyle(
               color: colors.snackBarTextColor,
               fontSize: 13,
@@ -261,6 +297,9 @@ class _MobileTorrentDetailsScreenState extends State<MobileTorrentDetailsScreen>
                   case 'seq':
                     _toggleSequential(!_torrent.sequential);
                     break;
+                  case 'limits':
+                    _editLimits();
+                    break;
                   case 'recheck':
                     _recheckTorrentDialog();
                     break;
@@ -286,6 +325,26 @@ class _MobileTorrentDetailsScreenState extends State<MobileTorrentDetailsScreen>
                         _torrent.sequential
                             ? 'Disable Sequential'
                             : 'Enable Sequential',
+                        style: TextStyle(
+                          color: colors.tablePrimaryTextColor,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'limits',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.speed_rounded,
+                        size: 16,
+                        color: colors.accentBlueColor,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Torrent Limits',
                         style: TextStyle(
                           color: colors.tablePrimaryTextColor,
                           fontSize: 13,
@@ -713,6 +772,36 @@ class _MobileTorrentDetailsScreenState extends State<MobileTorrentDetailsScreen>
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+                      const Spacer(),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(4),
+                        onTap: _editLimits,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.speed_rounded,
+                                size: 13,
+                                color: colors.accentBlueColor,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Limits',
+                                style: TextStyle(
+                                  color: colors.accentBlueColor,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -762,6 +851,24 @@ class _MobileTorrentDetailsScreenState extends State<MobileTorrentDetailsScreen>
                     color1: statusColor,
                     label2: 'Data Remaining:',
                     value2: formatBytesDynamic(remainingBytes.toString()),
+                  ),
+                  _buildStatRow(
+                    colors,
+                    label1: 'Down Limit:',
+                    value1: formatTorrentSpeedLimit(
+                      _torrent.maxDownloadSpeedKbps,
+                    ),
+                    label2: 'Up Limit:',
+                    value2: formatTorrentSpeedLimit(
+                      _torrent.maxUploadSpeedKbps,
+                    ),
+                  ),
+                  _buildStatRow(
+                    colors,
+                    label1: 'Max Peers:',
+                    value1: formatTorrentPeerLimit(_torrent.maxPeers),
+                    label2: '',
+                    value2: '',
                   ),
                 ],
               ),

@@ -129,6 +129,20 @@ class HttpDaemonBackend extends HydroxyBackend {
       _setSequentialDownloadHttp(infoHash: infoHash, sequential: sequential);
 
   @override
+  Future<bool> setTorrentLimits({
+    required String infoHash,
+    required int maxDownloadSpeedKbps,
+    required int maxUploadSpeedKbps,
+    required int maxPeers,
+  }) =>
+      _setTorrentLimitsHttp(
+        infoHash: infoHash,
+        maxDownloadSpeedKbps: maxDownloadSpeedKbps,
+        maxUploadSpeedKbps: maxUploadSpeedKbps,
+        maxPeers: maxPeers,
+      );
+
+  @override
   Future<bool> setFilePriorities({
     required String infoHash,
     required Map<int, int> priorities,
@@ -761,6 +775,36 @@ Future<bool> _setSequentialDownloadHttp({
     final response = await client.dio.post(
       '${client.baseUrl}/api/torrent/$infoHash/sequential',
       data: {'sequential': sequential},
+      options: Options(headers: {'Content-Type': 'application/json'}),
+    );
+    return response.statusCode == 200;
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<bool> _setTorrentLimitsHttp({
+  required String infoHash,
+  required int maxDownloadSpeedKbps,
+  required int maxUploadSpeedKbps,
+  required int maxPeers,
+  String? serverHostUrl,
+}) async {
+  final client = ApiClient.instance;
+  if (serverHostUrl != null &&
+      serverHostUrl.trim().isNotEmpty &&
+      serverHostUrl != 'serverHostUrl') {
+    client.setBaseUrl(serverHostUrl);
+  }
+
+  try {
+    final response = await client.dio.post(
+      '${client.baseUrl}/api/torrent/$infoHash/limits',
+      data: {
+        'max_download_speed_kbps': maxDownloadSpeedKbps,
+        'max_upload_speed_kbps': maxUploadSpeedKbps,
+        'max_peers': maxPeers,
+      },
       options: Options(headers: {'Content-Type': 'application/json'}),
     );
     return response.statusCode == 200;

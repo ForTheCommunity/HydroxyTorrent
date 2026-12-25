@@ -29,6 +29,18 @@ Future<bool> setSequentialCmd({
   sequential: sequential,
 );
 
+Future<bool> setTorrentLimitsCmd({
+  required String infoHash,
+  required BigInt maxDownloadSpeedKbps,
+  required BigInt maxUploadSpeedKbps,
+  required int maxPeers,
+}) => RustLib.instance.api.crateApiCommandsSetTorrentLimitsCmd(
+  infoHash: infoHash,
+  maxDownloadSpeedKbps: maxDownloadSpeedKbps,
+  maxUploadSpeedKbps: maxUploadSpeedKbps,
+  maxPeers: maxPeers,
+);
+
 Future<bool> setFilePrioritiesCmd({
   required String infoHash,
   required List<int> fileIds,

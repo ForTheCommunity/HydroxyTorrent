@@ -1,11 +1,15 @@
 import 'dart:math' as math;
 
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:hydroxy_cui/backend/hydroxy_backend.dart';
 import 'package:hydroxy_cui/configs/converter.dart';
 import 'package:hydroxy_cui/configs/extensions.dart';
 import 'package:hydroxy_cui/models/models.dart';
+import 'package:hydroxy_cui/state/torrents_bloc/torrents_bloc.dart';
 import 'package:hydroxy_cui/ui/screens/main_content/models/torrent_structure_ext.dart';
 import 'package:hydroxy_cui/ui/screens/main_content/widgets/torrent_piece_map.dart';
+import 'package:hydroxy_cui/ui/widgets/torrent_limits_dialog.dart';
 
 class TorrentGeneralTab extends StatelessWidget {
   final TorrentStructure torrent;
@@ -138,13 +142,64 @@ class TorrentGeneralTab extends StatelessWidget {
           const SizedBox(height: 16),
 
           // Transfer Section
-          Text(
-            'Transfer',
-            style: TextStyle(
-              color: colors.tablePrimaryTextColor,
-              fontWeight: FontWeight.bold,
-              fontSize: 12,
-            ),
+          Row(
+            children: [
+              Text(
+                'Transfer',
+                style: TextStyle(
+                  color: colors.tablePrimaryTextColor,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+              const Spacer(),
+              InkWell(
+                borderRadius: BorderRadius.circular(4),
+                onTap: () async {
+                  final result = await TorrentLimitsDialog.showForTorrent(
+                    context,
+                    torrent,
+                  );
+                  if (result == null || !context.mounted) return;
+                  await context.read<HydroxyBackend>().setTorrentLimits(
+                    infoHash: torrent.infoHash,
+                    maxDownloadSpeedKbps: result.maxDownloadSpeedKbps,
+                    maxUploadSpeedKbps: result.maxUploadSpeedKbps,
+                    maxPeers: result.maxPeers,
+                  );
+                  if (context.mounted) {
+                    context.read<TorrentsBloc>().add(
+                      const TorrentsEvent.fetch(),
+                    );
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.speed_rounded,
+                        size: 13,
+                        color: colors.accentBlueColor,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Edit Limits',
+                        style: TextStyle(
+                          color: colors.accentBlueColor,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
           Divider(color: colors.dividerColor, height: 12),
           Row(
@@ -203,6 +258,28 @@ class TorrentGeneralTab extends StatelessWidget {
                 child: _DetailRow(
                   label: 'Peers:',
                   value: '${torrent.peers} connected',
+                ),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _DetailRow(
+                  label: 'Down Limit:',
+                  value: formatTorrentSpeedLimit(torrent.maxDownloadSpeedKbps),
+                ),
+              ),
+              Expanded(
+                child: _DetailRow(
+                  label: 'Up Limit:',
+                  value: formatTorrentSpeedLimit(torrent.maxUploadSpeedKbps),
+                ),
+              ),
+              Expanded(
+                child: _DetailRow(
+                  label: 'Max Peers:',
+                  value: formatTorrentPeerLimit(torrent.maxPeers),
                 ),
               ),
             ],

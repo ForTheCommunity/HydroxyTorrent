@@ -58,6 +58,9 @@ pub fn list_torrents() -> Vec<FrbTorrentItem> {
                 total_pieces: snap.total_pieces,
                 completed_pieces: snap.completed_pieces,
                 sequential: snap.sequential,
+                max_download_speed_kbps: snap.max_download_speed_kbps,
+                max_upload_speed_kbps: snap.max_upload_speed_kbps,
+                max_peers: snap.max_peers,
             }
         })
         .collect()
@@ -200,6 +203,9 @@ pub fn get_torrent_details(info_hash: String) -> Option<FrbTorrentDetail> {
         total_pieces: snap.total_pieces,
         completed_pieces: snap.completed_pieces,
         sequential: snap.sequential,
+        max_download_speed_kbps: snap.max_download_speed_kbps,
+        max_upload_speed_kbps: snap.max_upload_speed_kbps,
+        max_peers: snap.max_peers,
         pieces,
         peer_list,
         trackers,

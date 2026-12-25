@@ -224,6 +224,9 @@ class FrbTorrentDetail {
   final BigInt totalPieces;
   final BigInt completedPieces;
   final bool sequential;
+  final BigInt maxDownloadSpeedKbps;
+  final BigInt maxUploadSpeedKbps;
+  final BigInt maxPeers;
   final String pieces;
   final List<FrbPeerStats> peerList;
   final List<FrbTrackerStats> trackers;
@@ -244,6 +247,9 @@ class FrbTorrentDetail {
     required this.totalPieces,
     required this.completedPieces,
     required this.sequential,
+    required this.maxDownloadSpeedKbps,
+    required this.maxUploadSpeedKbps,
+    required this.maxPeers,
     required this.pieces,
     required this.peerList,
     required this.trackers,
@@ -266,6 +272,9 @@ class FrbTorrentDetail {
       totalPieces.hashCode ^
       completedPieces.hashCode ^
       sequential.hashCode ^
+      maxDownloadSpeedKbps.hashCode ^
+      maxUploadSpeedKbps.hashCode ^
+      maxPeers.hashCode ^
       pieces.hashCode ^
       peerList.hashCode ^
       trackers.hashCode ^
@@ -290,6 +299,9 @@ class FrbTorrentDetail {
           totalPieces == other.totalPieces &&
           completedPieces == other.completedPieces &&
           sequential == other.sequential &&
+          maxDownloadSpeedKbps == other.maxDownloadSpeedKbps &&
+          maxUploadSpeedKbps == other.maxUploadSpeedKbps &&
+          maxPeers == other.maxPeers &&
           pieces == other.pieces &&
           peerList == other.peerList &&
           trackers == other.trackers &&
@@ -351,6 +363,9 @@ class FrbTorrentItem {
   final BigInt totalPieces;
   final BigInt completedPieces;
   final bool sequential;
+  final BigInt maxDownloadSpeedKbps;
+  final BigInt maxUploadSpeedKbps;
+  final BigInt maxPeers;
 
   const FrbTorrentItem({
     required this.infoHash,
@@ -368,6 +383,9 @@ class FrbTorrentItem {
     required this.totalPieces,
     required this.completedPieces,
     required this.sequential,
+    required this.maxDownloadSpeedKbps,
+    required this.maxUploadSpeedKbps,
+    required this.maxPeers,
   });
 
   @override
@@ -386,7 +404,10 @@ class FrbTorrentItem {
       peers.hashCode ^
       totalPieces.hashCode ^
       completedPieces.hashCode ^
-      sequential.hashCode;
+      sequential.hashCode ^
+      maxDownloadSpeedKbps.hashCode ^
+      maxUploadSpeedKbps.hashCode ^
+      maxPeers.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -407,7 +428,10 @@ class FrbTorrentItem {
           peers == other.peers &&
           totalPieces == other.totalPieces &&
           completedPieces == other.completedPieces &&
-          sequential == other.sequential;
+          sequential == other.sequential &&
+          maxDownloadSpeedKbps == other.maxDownloadSpeedKbps &&
+          maxUploadSpeedKbps == other.maxUploadSpeedKbps &&
+          maxPeers == other.maxPeers;
 }
 
 class FrbTrackerStats {

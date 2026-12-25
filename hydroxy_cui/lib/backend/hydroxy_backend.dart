@@ -90,6 +90,15 @@ abstract class HydroxyBackend {
     required bool sequential,
   });
 
+  /// Updates per-torrent bandwidth & peer limits (`0` = unlimited / inherit global default).
+  Future<bool> setTorrentLimits({
+    required String infoHash,
+    required int maxDownloadSpeedKbps,
+    required int maxUploadSpeedKbps,
+    required int maxPeers,
+  }) async =>
+      false;
+
   /// Updates per-file download priorities (`0 = Skip`, `1 = Normal`, `2 = High`, `3 = Maximum`).
   Future<bool> setFilePriorities({
     required String infoHash,

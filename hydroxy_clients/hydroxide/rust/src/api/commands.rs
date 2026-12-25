@@ -92,6 +92,41 @@ pub fn set_sequential_cmd(info_hash: String, sequential: bool) -> bool {
     })
 }
 
+pub fn set_torrent_limits_cmd(
+    info_hash: String,
+    max_download_speed_kbps: u64,
+    max_upload_speed_kbps: u64,
+    max_peers: u32,
+) -> bool {
+    let Some(state) = get_engine_state() else {
+        return false;
+    };
+    state.runtime.block_on(async {
+        if state
+            .controls
+            .send_command(
+                &info_hash,
+                TorrentCommand::SetLimits {
+                    max_download_speed_kbps,
+                    max_upload_speed_kbps,
+                    max_peers: max_peers as usize,
+                },
+            )
+            .await
+        {
+            state.stats.set_limits(
+                &info_hash,
+                max_download_speed_kbps,
+                max_upload_speed_kbps,
+                max_peers as usize,
+            );
+            true
+        } else {
+            false
+        }
+    })
+}
+
 pub fn set_file_priorities_cmd(info_hash: String, file_ids: Vec<u32>, priorities: Vec<u8>) -> bool {
     let Some(state) = get_engine_state() else {
         return false;

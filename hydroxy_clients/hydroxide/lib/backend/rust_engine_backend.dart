@@ -274,6 +274,9 @@ class RustEngineBackend extends HydroxyBackend {
             totalPieces: t.totalPieces.toString(),
             completedPieces: t.completedPieces.toString(),
             sequential: t.sequential,
+            maxDownloadSpeedKbps: t.maxDownloadSpeedKbps.toInt(),
+            maxUploadSpeedKbps: t.maxUploadSpeedKbps.toInt(),
+            maxPeers: t.maxPeers.toInt(),
           ),
         )
         .toList();
@@ -319,6 +322,9 @@ class RustEngineBackend extends HydroxyBackend {
       totalPieces: detail.totalPieces.toInt(),
       completedPieces: detail.completedPieces.toInt(),
       sequential: detail.sequential,
+      maxDownloadSpeedKbps: detail.maxDownloadSpeedKbps.toInt(),
+      maxUploadSpeedKbps: detail.maxUploadSpeedKbps.toInt(),
+      maxPeers: detail.maxPeers.toInt(),
       pieces: detail.pieces,
       peerList: detail.peerList
           .map(
@@ -411,6 +417,19 @@ class RustEngineBackend extends HydroxyBackend {
     required String infoHash,
     required bool sequential,
   }) => rust_api.setSequentialCmd(infoHash: infoHash, sequential: sequential);
+
+  @override
+  Future<bool> setTorrentLimits({
+    required String infoHash,
+    required int maxDownloadSpeedKbps,
+    required int maxUploadSpeedKbps,
+    required int maxPeers,
+  }) => rust_api.setTorrentLimitsCmd(
+    infoHash: infoHash,
+    maxDownloadSpeedKbps: BigInt.from(maxDownloadSpeedKbps),
+    maxUploadSpeedKbps: BigInt.from(maxUploadSpeedKbps),
+    maxPeers: maxPeers,
+  );
 
   @override
   Future<bool> setFilePriorities({
