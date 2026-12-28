@@ -10,7 +10,7 @@ hydroxy_storage_io = { path = "../hydroxy_storage_io" }
 hydroxy_utils = { path = "../hydroxy_utils" }
 
 # third party dependencies
-chrono = "0.4.44"
-thiserror = "2.0.17"
-tokio = { version = "1.49.0", features = ["full"] }
-tracing = "0.1.44"
+chrono = "0.4.46"
+thiserror = "2.0.27"
+tokio = { version = "1.55.1", features = ["full"] }
+tracing = "0.1.45"

@@ -73,7 +73,10 @@ fn shared_tls_connector() -> &'static TlsConnector {
         let mut root_store = RootCertStore::empty();
         root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
 
-        let client_config = ClientConfig::builder()
+        let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
+        let client_config = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("valid default TLS protocol versions")
             .with_root_certificates(root_store)
             .with_no_client_auth();
 

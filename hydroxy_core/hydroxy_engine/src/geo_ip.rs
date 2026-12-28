@@ -189,7 +189,10 @@ async fn ensure_geoip_loaded() {
 pub(crate) fn build_webpki_tls_config() -> rustls::ClientConfig {
     let mut root_store = rustls::RootCertStore::empty();
     root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    rustls::ClientConfig::builder()
+    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("valid default TLS protocol versions")
         .with_root_certificates(root_store)
         .with_no_client_auth()
 }

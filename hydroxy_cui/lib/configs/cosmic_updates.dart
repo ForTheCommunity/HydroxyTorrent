@@ -30,10 +30,12 @@ CosmicConfig buildHydroxyCosmicConfig({
   required String fallbackVersion,
   String? flatpakId,
   CosmicHttpGet? httpGet,
+  Duration cacheTtl = const Duration(hours: 12),
 }) {
   return CosmicConfig(
     appId: appId,
     httpGet: httpGet,
+    cacheTtl: cacheTtl,
     updateConfig: AppUpdateConfig(
       appName: appName,
       fallbackVersion: fallbackVersion,
@@ -200,17 +202,18 @@ CosmicConfig buildHydroxyCosmicConfig({
 
 /// Maps HydroxyTorrent's [AppTheme] onto `ftc_updates`'s [CosmicTheme].
 CosmicTheme cosmicThemeFromAppTheme(AppTheme colors) {
+  final primaryAccent = colors.tabBarActiveIndicatorColor;
   return CosmicTheme(
     dialogBackgroundColor: colors.popupMenuBackgroundColor,
     cardColor: colors.dataCardBackgroundColor,
-    accentColor: colors.accentBlueColor,
+    accentColor: primaryAccent,
     warningColor: colors.accentAmberColor,
     primaryTextColor: colors.tablePrimaryTextColor,
     secondaryTextColor: colors.tableSecondaryTextColor,
     borderColor: colors.popupMenuBorderColor,
-    ctaBackgroundColor: colors.accentBlueColor,
-    ctaForegroundColor: Colors.white,
-    ctaBorderColor: colors.accentBlueColor,
+    ctaBackgroundColor: colors.authButtonBackgroundColor,
+    ctaForegroundColor: colors.authButtonTextColor,
+    ctaBorderColor: colors.authButtonBackgroundColor,
   );
 }
 

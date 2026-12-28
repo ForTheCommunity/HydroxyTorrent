@@ -116,7 +116,7 @@ pub fn verify_password(plain_password: &str, hashed_str: &str) -> bool {
 
 /// Generates a secure random alphanumeric password of the given length.
 pub fn generate_random_password(length: usize) -> String {
-    use rand::Rng;
+    use rand::RngExt;
     const CHARSET: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let mut rng = rand::rng();
     (0..length)
