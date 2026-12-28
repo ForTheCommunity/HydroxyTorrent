@@ -1,2 +1,0 @@
-flutter-version: '3.50.4'
-rust-version: '1.101.0'
