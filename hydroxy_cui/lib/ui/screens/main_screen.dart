@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hydroxy_cui/configs/converter.dart';
+import 'package:hydroxy_cui/configs/cosmic_updates.dart';
 import 'package:hydroxy_cui/configs/extensions.dart';
 import 'package:hydroxy_cui/backend/hydroxy_backend.dart';
 import 'package:hydroxy_cui/models/models.dart';
@@ -81,6 +82,7 @@ class _MainScreenState extends State<MainScreen> {
     IncomingLinkService.instance.addListener(_onIncomingLinksChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _drainIncomingLinks();
+      triggerHydroxyStartupUpdateChecks(context);
     });
   }
 
@@ -679,6 +681,12 @@ class _MainScreenState extends State<MainScreen> {
           ),
 
           const Spacer(),
+
+          // Cosmic Updates Orb (appears when an app or community update is active)
+          const HydroxyCosmicOrb(
+            size: 28,
+            padding: EdgeInsets.only(right: 6),
+          ),
 
           // Theme Selector Menu
           _buildThemeSelector(context),

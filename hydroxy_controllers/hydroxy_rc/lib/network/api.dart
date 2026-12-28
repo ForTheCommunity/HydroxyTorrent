@@ -42,6 +42,27 @@ class HttpDaemonBackend extends HydroxyBackend {
   String get appSubtitle => 'Remote Client';
 
   @override
+  late final CosmicConfig cosmicConfig = buildHydroxyCosmicConfig(
+    appId: 'hydroxy_torrent',
+    appName: appTitle,
+    fallbackVersion: 'v$appVersion+5',
+    httpGet: (url) async {
+      final response = await Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 8),
+          responseType: ResponseType.plain,
+        ),
+      ).get<String>(url);
+      final code = response.statusCode ?? 0;
+      if (code >= 200 && code < 300 && response.data != null) {
+        return response.data!;
+      }
+      throw Exception('HTTP status $code');
+    },
+  );
+
+  @override
   String get processMemoryLabel => 'Daemon';
 
   @override

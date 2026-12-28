@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:ftc_updates/ftc_updates.dart';
 import 'package:hydroxy_cui/models/models.dart';
 
 enum BackendConnectionState {
@@ -18,6 +19,9 @@ abstract class HydroxyBackend {
 
   /// Fallback application version if Flutter's `version.json` asset is unavailable.
   String get appVersion => '0.1.0-beta.5';
+
+  /// Configuration for `ftc_updates` (community announcements & app update checks).
+  CosmicConfig? get cosmicConfig => null;
 
   /// Label prefix for process memory usage (e.g. 'Daemon' vs 'App').
   String get processMemoryLabel => 'App';

@@ -15,6 +15,7 @@ Future<void> main(List<String> args) async {
   )) {
     return;
   }
+  await initHydroxyHydratedStorage();
   runApp(const MyApp());
 }
 
@@ -34,6 +35,16 @@ class MyApp extends StatelessWidget {
               BlocProvider(
                 create: (ctx) =>
                     TorrentsBloc(backend: ctx.read<HydroxyBackend>()),
+              ),
+              BlocProvider(
+                create: (ctx) => CommunityUpdatesBloc(
+                  config: ctx.read<HydroxyBackend>().cosmicConfig!,
+                ),
+              ),
+              BlocProvider(
+                create: (ctx) => AppUpdateCubit(
+                  config: ctx.read<HydroxyBackend>().cosmicConfig!,
+                ),
               ),
             ],
             child: BlocBuilder<ThemesBloc, ThemesState>(

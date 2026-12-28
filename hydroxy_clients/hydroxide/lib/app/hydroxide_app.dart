@@ -59,6 +59,14 @@ class _HydroxideAppState extends State<HydroxideApp> {
                 create: (ctx) =>
                     TorrentsBloc(backend: ctx.read<HydroxyBackend>()),
               ),
+              BlocProvider(
+                create: (_) =>
+                    CommunityUpdatesBloc(config: widget.backend.cosmicConfig),
+              ),
+              BlocProvider(
+                create: (_) =>
+                    AppUpdateCubit(config: widget.backend.cosmicConfig),
+              ),
             ],
             child: BlocBuilder<ThemesBloc, ThemesState>(
               builder: (context, state) {

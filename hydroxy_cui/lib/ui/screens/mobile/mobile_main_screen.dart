@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hydroxy_cui/configs/converter.dart';
+import 'package:hydroxy_cui/configs/cosmic_updates.dart';
 import 'package:hydroxy_cui/configs/extensions.dart';
 import 'package:hydroxy_cui/backend/hydroxy_backend.dart';
 import 'package:hydroxy_cui/models/models.dart';
@@ -59,6 +60,9 @@ class _MobileMainScreenState extends State<MobileMainScreen> {
     _fetchSystemStats();
     _statsTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       _fetchSystemStats();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      triggerHydroxyStartupUpdateChecks(context);
     });
   }
 
@@ -668,6 +672,14 @@ class _MobileMainScreenState extends State<MobileMainScreen> {
           ],
         ),
         actions: [
+          // Cosmic Updates Orb (appears when an app or community update is active)
+          const Center(
+            child: HydroxyCosmicOrb(
+              size: 32,
+              padding: EdgeInsets.symmetric(horizontal: 4),
+            ),
+          ),
+
           // Search Toggle Button
           IconButton(
             icon: Icon(

@@ -24,6 +24,14 @@ class RustEngineBackend extends HydroxyBackend {
   String get appSubtitle => 'Standalone Client';
 
   @override
+  late final CosmicConfig cosmicConfig = buildHydroxyCosmicConfig(
+    appId: 'hydroxy_torrent',
+    appName: appTitle,
+    fallbackVersion: 'v$appVersion+5',
+    flatpakId: 'io.gitlab.ForTheCommunity.hydroxy_torrent',
+  );
+
+  @override
   String get processMemoryLabel => 'App';
 
   @override

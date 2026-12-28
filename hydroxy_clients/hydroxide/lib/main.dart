@@ -17,6 +17,7 @@ Future<void> main(List<String> args) async {
     return;
   }
   await RustLib.init();
+  await initHydroxyHydratedStorage();
 
   if (Platform.isAndroid) {
     final status = await checkAndroidStorageBootstrap();

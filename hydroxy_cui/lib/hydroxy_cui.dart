@@ -1,9 +1,12 @@
 library;
 
+export 'package:ftc_updates/ftc_updates.dart';
 export 'backend/hydroxy_backend.dart';
 export 'configs/converter.dart';
+export 'configs/cosmic_updates.dart';
 export 'configs/extensions.dart';
 export 'models/models.dart';
+export 'services/hydrated_storage.dart';
 export 'services/incoming_link_service.dart';
 export 'state/themes_bloc/themes_bloc.dart';
 export 'state/torrents_bloc/torrents_bloc.dart';

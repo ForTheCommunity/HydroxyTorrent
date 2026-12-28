@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:hydroxy_cui/backend/hydroxy_backend.dart';
+import 'package:hydroxy_cui/configs/cosmic_updates.dart';
 import 'package:hydroxy_cui/configs/extensions.dart';
 import 'package:hydroxy_cui/themes/app_theme.dart';
 import 'package:hydroxy_cui/ui/widgets/hydroxy_app_logo.dart';
@@ -130,6 +131,23 @@ class HydroxyAboutDialog extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 20),
+
+              if (backend.cosmicConfig != null) ...[
+                _buildActionCard(
+                  colors: colors,
+                  children: [
+                    _buildActionTile(
+                      colors: colors,
+                      accentColor: accentColor,
+                      icon: Icons.system_update_rounded,
+                      title: 'Check for Updates',
+                      subtitle: 'Check GitLab & GitHub releases',
+                      onTap: () => checkForUpdatesWithFeedback(context),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
 
               // Source Repositories
               _buildActionCard(
