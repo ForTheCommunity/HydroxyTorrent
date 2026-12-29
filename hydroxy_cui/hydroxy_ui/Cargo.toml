@@ -3,4 +3,64 @@ name = "hydroxy_ui"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+hot = ["rune/hot"]
+
 [dependencies]
+base64 = "0.23.1"
+hydroxy_ui_core = { path = "../hydroxy_ui_core" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "b78a8852b1348eb025400c1cc30b784f3bc2955b", default-features = false, features = [
+    "full-runtime",
+    "embedded-fonts",
+    "text-full",
+    "text-edit",
+    "text-selection",
+    "virtual-list",
+    "retained-paint",
+    "retained-region",
+    "eager-scroll-cull",
+    "partial-damage",
+    "cpu-boot",
+    "uber-shaders",
+    "png",
+    "svg",
+    "svg-raster",
+    "icons",
+    "json",
+    "headless",
+    "devtools",
+    "a11y-tree",
+    "accessibility",
+] }
+
+
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "time", "macros"] }
+
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "b78a8852b1348eb025400c1cc30b784f3bc2955b", default-features = false, features = [
+    "desktop-shell",
+    "native-file-dialog",
+    "dbus",
+    "x11",
+    "wayland-csd-frame",
+    "wayland-csd-title",
+    "dx12-backend",
+    "metal-backend",
+    "direct-vulkan",
+    "wgsl-compiler",
+    "metal-wgsl-compiler",
+] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "b78a8852b1348eb025400c1cc30b784f3bc2955b", default-features = false, features = [
+    "direct-vulkan",
+    "wgsl-compiler",
+] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures = "0.4"
+rune = { git = "https://github.com/anomalyco/rune", rev = "b78a8852b1348eb025400c1cc30b784f3bc2955b", default-features = false, features = [
+    "web-browser",
+] }
