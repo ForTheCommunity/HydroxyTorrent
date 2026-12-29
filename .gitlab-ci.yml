@@ -3,10 +3,15 @@ stages:
   - release
 
 variables:
-  FLUTTER_VERSION: "3.50.1"
-  FLUTTER_IMAGE: "forthecommunity/flutter:3.50.1"
+  RUST_IMAGE: "rust:1-bookworm"
   GLAB_VERSION: "1.74.0"
-  GITHUB_REPO: "ForTheCommunity/Hydroxy_Torrent"
+  KOTLIN_VERSION: "2.1.20"
+  WASM_BINDGEN_VERSION: "0.2.129"
+  ANDROID_CMDLINE_TOOLS_ZIP: "commandlinetools-linux-11076708_latest.zip"
+  ANDROID_PLATFORM: "android-35"
+  ANDROID_BUILD_TOOLS: "35.0.0"
+  ANDROID_NDK_VERSION: "28.2.13676358"
+  GITHUB_REPO: "ForTheCommunity/HydroxyTorrent"
 
 .build_rules:
   rules:
@@ -19,23 +24,36 @@ variables:
     - if: '$CI_COMMIT_TAG =~ /^v/'
     - if: '$CI_COMMIT_TAG =~ /^pre-release-v/'
 
-# ==============================================================================
-#  HYDROXIDE (Standalone Client) — Android APKs
-# ==============================================================================
-build_hydroxide_android:
+# Shared Android toolchain + GitLab Secure Files keystore bootstrap
+.android_setup:
   stage: build
-  image: $FLUTTER_IMAGE
+  image: $RUST_IMAGE
   extends: .build_rules
-  script:
+  before_script:
     - set -euo pipefail
-    - apt-get update -y && apt-get install -y curl git wget unzip
-    - curl https://sh.rustup.rs -sSf | sh -s -- -y
-    - source "$HOME/.cargo/env"
+    - apt-get update -y
+    - apt-get install -y --no-install-recommends curl git wget unzip zip cmake clang pkg-config openjdk-17-jdk-headless
     - rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 
-    # Download signing keystore from GitLab Secure Files
-    - wget -q "https://gitlab.com/gitlab-org/cli/-/releases/v${GLAB_VERSION}/downloads/glab_${GLAB_VERSION}_linux_amd64.deb"
-    - apt-get install -y "./glab_${GLAB_VERSION}_linux_amd64.deb"
+    # Install Kotlin compiler (guarantees -jvm-target 11 support)
+    - wget -q "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip" -O /tmp/kotlinc.zip
+    - unzip -q /tmp/kotlinc.zip -d /opt
+    - export PATH="/opt/kotlinc/bin:$PATH"
+
+    # Install Android SDK + Build-Tools + NDK
+    - export ANDROID_HOME="/opt/android-sdk"
+    - mkdir -p "$ANDROID_HOME/cmdline-tools"
+    - wget -q "https://dl.google.com/android/repository/${ANDROID_CMDLINE_TOOLS_ZIP}" -O /tmp/cmdline-tools.zip
+    - unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+    - mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+    - export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+    - yes | sdkmanager --licenses >/dev/null || true
+    - sdkmanager "platforms;${ANDROID_PLATFORM}" "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK_VERSION}"
+    - export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}"
+
+    # Download release signing keystore from GitLab Secure Files
+    - wget -q "https://gitlab.com/gitlab-org/cli/-/releases/v${GLAB_VERSION}/downloads/glab_${GLAB_VERSION}_linux_amd64.deb" -O /tmp/glab.deb
+    - apt-get install -y /tmp/glab.deb
     - glab auth login --job-token "$CI_JOB_TOKEN" --hostname "$CI_SERVER_FQDN" --api-protocol "$CI_SERVER_PROTOCOL"
     - glab -R "$CI_PROJECT_PATH" securefile download --all --output-dir .secure_files
     - |
@@ -45,253 +63,184 @@ build_hydroxide_android:
         exit 1
       fi
       export FTC_HYDROXY_APK_KEYSTORE_PATH="$KEYSTORE_FILE"
-
     - mkdir -p releases
 
-    # Generate Freezed files in shared hydroxy_cui package
-    - (cd hydroxy_cui && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
-
-    - cd hydroxy_clients/hydroxide
-    - flutter pub get
-
-    # Universal APK
-    - flutter build apk --release
-    - mv build/app/outputs/flutter-apk/app-release.apk "$CI_PROJECT_DIR/releases/hydroxy_torrent_universal.apk"
-
-    # Split-per-ABI APKs
-    - flutter build apk --release --split-per-abi
-    - mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "$CI_PROJECT_DIR/releases/hydroxy_torrent_armeabi-v7a.apk"
-    - mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$CI_PROJECT_DIR/releases/hydroxy_torrent_arm64-v8a.apk"
-    - mv build/app/outputs/flutter-apk/app-x86_64-release.apk "$CI_PROJECT_DIR/releases/hydroxy_torrent_x86_64.apk"
-
-  artifacts:
-    expire_in: 2 hours
-    paths:
-      - releases/
-
 # ==============================================================================
-#  HYDROXIDE (Standalone Client) — Linux AppImage + Tarball Bundle
+#  LINUX x86_64 — Hydroxide, Hydroxy RC (Tarball + AppImage), Daemon & TUI
 # ==============================================================================
-build_hydroxide_linux:
+build_linux:
   stage: build
-  image: $FLUTTER_IMAGE
+  image: $RUST_IMAGE
   extends: .build_rules
   script:
     - set -euo pipefail
     - apt-get update -y
-    - apt-get install -y curl git wget unzip xz-utils zip libglu1-mesa build-essential libgtk-3-dev clang lld llvm cmake ninja-build pkg-config liblzma-dev file
-    - curl https://sh.rustup.rs -sSf | sh -s -- -y
-    - source "$HOME/.cargo/env"
-
+    - apt-get install -y --no-install-recommends build-essential cmake clang pkg-config wget file
     - mkdir -p releases build_deps_dir
 
-    # Generate Freezed files in shared hydroxy_cui package
-    - (cd hydroxy_cui && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
+    - cargo build --release --bins -p hydroxide -p hydroxy_rc -p hydroxy_daemon -p hydroxy_rc_tui
 
-    - cd hydroxy_clients/hydroxide
-    - flutter config --enable-linux-desktop
-    - flutter pub get
-    - flutter build linux --release
-
-    # 1. Linux .tar.gz bundle
-    - mkdir -p dist/hydroxy_torrent
-    - cp -r build/linux/x64/release/bundle/* dist/hydroxy_torrent/
-    - tar -czf "$CI_PROJECT_DIR/releases/hydroxy_torrent_x86_64_linux.tar.gz" -C dist hydroxy_torrent
-
-    # 2. AppImage (using APPIMAGE_EXTRACT_AND_RUN=1 so FUSE is not required in Docker)
-    - wget -q -P "$CI_PROJECT_DIR/build_deps_dir" -nc https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-    - chmod +x "$CI_PROJECT_DIR/build_deps_dir/appimagetool-x86_64.AppImage"
-    - rm -rf appimage/AppDir/usr/bin
-    - mkdir -p appimage/AppDir/usr/bin
-    - cp -r build/linux/x64/release/bundle/* appimage/AppDir/usr/bin/
-    - chmod +x appimage/AppDir/AppRun
-    - APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$CI_PROJECT_DIR/build_deps_dir/appimagetool-x86_64.AppImage" appimage/AppDir "$CI_PROJECT_DIR/releases/hydroxy_torrent_x86_64_linux.AppImage"
-
-  artifacts:
-    expire_in: 2 hours
-    paths:
-      - releases/
-
-# ==============================================================================
-#  HYDROXIDE (Standalone Client) — Linux Flatpak
-# ==============================================================================
-build_hydroxide_flatpak:
-  stage: build
-  image: ubuntu:latest
-  extends: .build_rules
-  variables:
-    DEBIAN_FRONTEND: noninteractive
-  script:
-    - set -euo pipefail
-    - mkdir -p releases
-    - FLATPAK_FILENAME="hydroxy_torrent_x86_64.flatpak"
-
-    - apt-get update -y
-    - apt-get install -y flatpak flatpak-builder git curl
-    - apt-get clean && rm -rf /var/lib/apt/lists/*
-
-    - flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    - flatpak install flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.freedesktop.Sdk.Extension.llvm20//25.08 org.freedesktop.Sdk.Extension.rust-stable//25.08 -y
-
-    - cd hydroxy_clients/hydroxide/flatpak
-    - 'sed -i "s/commit: .*/commit: $CI_COMMIT_SHA/" io.gitlab.ForTheCommunity.hydroxy_torrent.yml'
-    - flatpak-builder --install-deps-from=flathub --repo=repo --force-clean --disable-cache build-dir io.gitlab.ForTheCommunity.hydroxy_torrent.yml
-    - flatpak build-bundle repo "$CI_PROJECT_DIR/releases/$FLATPAK_FILENAME" io.gitlab.ForTheCommunity.hydroxy_torrent
-
-  artifacts:
-    expire_in: 2 hours
-    paths:
-      - releases/
-
-# ==============================================================================
-#  HYDROXY RC (Remote Controller) — Android APKs
-# ==============================================================================
-build_hydroxy_rc_android:
-  stage: build
-  image: $FLUTTER_IMAGE
-  extends: .build_rules
-  script:
-    - set -euo pipefail
-    - apt-get update -y && apt-get install -y curl git wget unzip
-
-    # Download signing keystore from GitLab Secure Files
-    - wget -q "https://gitlab.com/gitlab-org/cli/-/releases/v${GLAB_VERSION}/downloads/glab_${GLAB_VERSION}_linux_amd64.deb"
-    - apt-get install -y "./glab_${GLAB_VERSION}_linux_amd64.deb"
-    - glab auth login --job-token "$CI_JOB_TOKEN" --hostname "$CI_SERVER_FQDN" --api-protocol "$CI_SERVER_PROTOCOL"
-    - glab -R "$CI_PROJECT_PATH" securefile download --all --output-dir .secure_files
-    - |
-      KEYSTORE_FILE=$(find "$CI_PROJECT_DIR/.secure_files" -maxdepth 2 \( -name "*.jks" -o -name "*.keystore" \) | head -n 1)
-      if [ -z "$KEYSTORE_FILE" ]; then
-        echo "ERROR: No .jks or .keystore file found in GitLab Secure Files!"
-        exit 1
-      fi
-      export FTC_HYDROXY_APK_KEYSTORE_PATH="$KEYSTORE_FILE"
-
-    - mkdir -p releases
-
-    # Generate Freezed files in shared hydroxy_cui & hydroxy_rc
-    - (cd hydroxy_cui && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
-
-    - cd hydroxy_controllers/hydroxy_rc
-    - flutter pub get
-    - dart run build_runner build --delete-conflicting-outputs
-
-    # Universal APK
-    - flutter build apk --release
-    - mv build/app/outputs/flutter-apk/app-release.apk "$CI_PROJECT_DIR/releases/hydroxy_rc_universal.apk"
-
-    # Split-per-ABI APKs
-    - flutter build apk --release --split-per-abi
-    - mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "$CI_PROJECT_DIR/releases/hydroxy_rc_armeabi-v7a.apk"
-    - mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$CI_PROJECT_DIR/releases/hydroxy_rc_arm64-v8a.apk"
-    - mv build/app/outputs/flutter-apk/app-x86_64-release.apk "$CI_PROJECT_DIR/releases/hydroxy_rc_x86_64.apk"
-
-  artifacts:
-    expire_in: 2 hours
-    paths:
-      - releases/
-
-# ==============================================================================
-#  HYDROXY RC (Remote Controller) — Linux AppImage + Tarball + Web UI
-# ==============================================================================
-build_hydroxy_rc_linux_web:
-  stage: build
-  image: $FLUTTER_IMAGE
-  extends: .build_rules
-  script:
-    - set -euo pipefail
-    - apt-get update -y
-    - apt-get install -y curl git wget unzip xz-utils zip libglu1-mesa build-essential libgtk-3-dev clang lld llvm cmake ninja-build pkg-config liblzma-dev file
-
-    - mkdir -p releases build_deps_dir
-
-    # Generate Freezed files in shared hydroxy_cui & hydroxy_rc
-    - (cd hydroxy_cui && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
-
-    - cd hydroxy_controllers/hydroxy_rc
-    - flutter config --enable-linux-desktop --enable-web
-    - flutter pub get
-    - dart run build_runner build --delete-conflicting-outputs
-
-    # 1. Linux desktop build -> .tar.gz + AppImage
-    - flutter build linux --release
-    - mkdir -p dist/hydroxy_rc
-    - cp -r build/linux/x64/release/bundle/* dist/hydroxy_rc/
-    - tar -czf "$CI_PROJECT_DIR/releases/hydroxy_rc_x86_64_linux.tar.gz" -C dist hydroxy_rc
-
-    - wget -q -P "$CI_PROJECT_DIR/build_deps_dir" -nc https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-    - chmod +x "$CI_PROJECT_DIR/build_deps_dir/appimagetool-x86_64.AppImage"
-    - rm -rf appimage/AppDir/usr/bin
-    - mkdir -p appimage/AppDir/usr/bin
-    - cp -r build/linux/x64/release/bundle/* appimage/AppDir/usr/bin/
-    - chmod +x appimage/AppDir/AppRun
-    - APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$CI_PROJECT_DIR/build_deps_dir/appimagetool-x86_64.AppImage" appimage/AppDir "$CI_PROJECT_DIR/releases/hydroxy_rc_x86_64_linux.AppImage"
-
-    # 2. Web UI build -> .tar.gz
-    - flutter build web --release
-    - tar -czf "$CI_PROJECT_DIR/releases/hydroxy_rc_web_ui.tar.gz" -C build/web .
-
-  artifacts:
-    expire_in: 2 hours
-    paths:
-      - releases/
-
-# ==============================================================================
-#  HYDROXY RC (Remote Controller) — Linux Flatpak
-# ==============================================================================
-build_hydroxy_rc_flatpak:
-  stage: build
-  image: ubuntu:latest
-  extends: .build_rules
-  variables:
-    DEBIAN_FRONTEND: noninteractive
-  script:
-    - set -euo pipefail
-    - mkdir -p releases
-    - FLATPAK_FILENAME="hydroxy_rc_x86_64.flatpak"
-
-    - apt-get update -y
-    - apt-get install -y flatpak flatpak-builder git curl
-    - apt-get clean && rm -rf /var/lib/apt/lists/*
-
-    - flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    - flatpak install flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.freedesktop.Sdk.Extension.llvm20//25.08 -y
-
-    - cd hydroxy_controllers/hydroxy_rc/flatpak
-    - 'sed -i "s/commit: .*/commit: $CI_COMMIT_SHA/" io.gitlab.ForTheCommunity.hydroxy_rc.yml'
-    - flatpak-builder --install-deps-from=flathub --repo=repo --force-clean --disable-cache build-dir io.gitlab.ForTheCommunity.hydroxy_rc.yml
-    - flatpak build-bundle repo "$CI_PROJECT_DIR/releases/$FLATPAK_FILENAME" io.gitlab.ForTheCommunity.hydroxy_rc
-
-  artifacts:
-    expire_in: 2 hours
-    paths:
-      - releases/
-
-# ==============================================================================
-#  RUST BINARIES (Linux x86_64) — hydroxy_daemon & hydroxy_rc_tui
-# ==============================================================================
-build_rust_linux:
-  stage: build
-  image: rust:latest
-  extends: .build_rules
-  script:
-    - set -euo pipefail
-    - mkdir -p releases
-
-    - cargo build --release -p hydroxy_daemon -p hydroxy_rc_tui
-
+    # 1. Tarball bundles
+    - tar -czf "releases/hydroxy_torrent_x86_64_linux.tar.gz" -C target/release hydroxide
+    - tar -czf "releases/hydroxy_rc_x86_64_linux.tar.gz" -C target/release hydroxy_rc
     - tar -czf "releases/hydroxy_daemon_x86_64_linux.tar.gz" -C target/release hydroxy_daemon
     - tar -czf "releases/hydroxy_rc_tui_x86_64_linux.tar.gz" -C target/release hydroxy_rc_tui
 
+    # 2. AppImages (APPIMAGE_EXTRACT_AND_RUN=1 avoids FUSE in Docker)
+    - wget -q -P build_deps_dir -nc https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+    - chmod +x build_deps_dir/appimagetool-x86_64.AppImage
+
+    # Hydroxide AppImage
+    - |
+      APPDIR="target/appimage/hydroxide/AppDir"
+      rm -rf "$APPDIR"
+      mkdir -p "$APPDIR/usr/bin"
+      cp target/release/hydroxide "$APPDIR/usr/bin/hydroxide"
+      cp assets/logo/hydroxy_torrent_logo.png "$APPDIR/icon.png"
+      cat > "$APPDIR/AppRun" <<'EOF'
+      #!/bin/sh
+      HERE="$(dirname "$(readlink -f "$0")")"
+      exec "$HERE/usr/bin/hydroxide" "$@"
+      EOF
+      chmod +x "$APPDIR/AppRun"
+      cat > "$APPDIR/hydroxy-torrent.desktop" <<'EOF'
+      [Desktop Entry]
+      Version=1.1
+      Type=Application
+      Terminal=false
+      Name=Hydroxy Torrent
+      Exec=hydroxide %u
+      Icon=icon
+      Categories=Network;FileTransfer;P2P;
+      MimeType=x-scheme-handler/magnet;application/x-bittorrent;
+      EOF
+      APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./build_deps_dir/appimagetool-x86_64.AppImage "$APPDIR" "releases/hydroxy_torrent_x86_64_linux.AppImage"
+
+    # Hydroxy RC AppImage
+    - |
+      APPDIR="target/appimage/hydroxy_rc/AppDir"
+      rm -rf "$APPDIR"
+      mkdir -p "$APPDIR/usr/bin"
+      cp target/release/hydroxy_rc "$APPDIR/usr/bin/hydroxy_rc"
+      cp assets/logo/hydroxy_rc_logo.png "$APPDIR/icon.png"
+      cat > "$APPDIR/AppRun" <<'EOF'
+      #!/bin/sh
+      HERE="$(dirname "$(readlink -f "$0")")"
+      exec "$HERE/usr/bin/hydroxy_rc" "$@"
+      EOF
+      chmod +x "$APPDIR/AppRun"
+      cat > "$APPDIR/hydroxy-rc.desktop" <<'EOF'
+      [Desktop Entry]
+      Version=1.1
+      Type=Application
+      Terminal=false
+      Name=Hydroxy RC
+      Exec=hydroxy_rc %u
+      Icon=icon
+      Categories=Network;FileTransfer;P2P;
+      MimeType=x-scheme-handler/magnet;application/x-bittorrent;
+      EOF
+      APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./build_deps_dir/appimagetool-x86_64.AppImage "$APPDIR" "releases/hydroxy_rc_x86_64_linux.AppImage"
+
   artifacts:
     expire_in: 2 hours
     paths:
       - releases/
 
 # ==============================================================================
-#  WINDOWS FLUTTER INSTALLERS (Hydroxide & Hydroxy RC)
+#  FLATPAK — Hydroxide & Hydroxy RC (Offline Sandboxed Rust Builds)
 # ==============================================================================
-build_windows_flutter:
+.flatpak_setup:
+  stage: build
+  image: ubuntu:latest
+  extends: .build_rules
+  variables:
+    DEBIAN_FRONTEND: noninteractive
+  before_script:
+    - set -euo pipefail
+    - apt-get update -y
+    - apt-get install -y --no-install-recommends flatpak flatpak-builder git curl ca-certificates
+    - apt-get clean && rm -rf /var/lib/apt/lists/*
+    - curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal --default-toolchain stable
+    - export PATH="$HOME/.cargo/bin:$PATH"
+    - flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    - flatpak install flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.freedesktop.Sdk.Extension.llvm20//25.08 org.freedesktop.Sdk.Extension.rust-stable//25.08 -y
+    - mkdir -p releases
+
+build_hydroxide_flatpak:
+  extends: .flatpak_setup
+  script:
+    - bash hydroxy_clients/hydroxide/flatpak/build-flatpak.sh --out "$CI_PROJECT_DIR/releases/hydroxy_torrent_x86_64.flatpak"
+  artifacts:
+    expire_in: 2 hours
+    paths:
+      - releases/
+
+build_hydroxy_rc_flatpak:
+  extends: .flatpak_setup
+  script:
+    - bash hydroxy_controllers/hydroxy_rc/flatpak/build-flatpak.sh --out "$CI_PROJECT_DIR/releases/hydroxy_rc_x86_64.flatpak"
+  artifacts:
+    expire_in: 2 hours
+    paths:
+      - releases/
+
+# ==============================================================================
+#  WEB UI (WASM) — Hydroxy RC for hydroxy_daemon
+# ==============================================================================
+build_web:
+  stage: build
+  image: $RUST_IMAGE
+  extends: .build_rules
+  script:
+    - set -euo pipefail
+    - apt-get update -y && apt-get install -y --no-install-recommends binaryen || true
+    - rustup target add wasm32-unknown-unknown
+    - cargo install wasm-bindgen-cli --version "${WASM_BINDGEN_VERSION}" --locked
+    - mkdir -p releases
+    - bash hydroxy_controllers/hydroxy_rc/web/build-web.sh target/hydroxy_rc_web_ui releases/hydroxy_rc_web_ui.tar.gz
+
+  artifacts:
+    expire_in: 2 hours
+    paths:
+      - releases/
+
+# ==============================================================================
+#  ANDROID APKs — Hydroxide (Standalone Client)
+# ==============================================================================
+build_hydroxide_android:
+  extends: .android_setup
+  script:
+    - bash hydroxy_clients/hydroxide/android/build-apk.sh --release --abi arm64-v8a   --out "$CI_PROJECT_DIR/releases/hydroxy_torrent_arm64-v8a.apk"
+    - bash hydroxy_clients/hydroxide/android/build-apk.sh --release --abi armeabi-v7a --out "$CI_PROJECT_DIR/releases/hydroxy_torrent_armeabi-v7a.apk"
+    - bash hydroxy_clients/hydroxide/android/build-apk.sh --release --abi x86_64      --out "$CI_PROJECT_DIR/releases/hydroxy_torrent_x86_64.apk"
+    - bash hydroxy_clients/hydroxide/android/build-apk.sh --release --abi universal   --out "$CI_PROJECT_DIR/releases/hydroxy_torrent_universal.apk"
+
+  artifacts:
+    expire_in: 2 hours
+    paths:
+      - releases/
+
+# ==============================================================================
+#  ANDROID APKs — Hydroxy RC (Remote Controller)
+# ==============================================================================
+build_hydroxy_rc_android:
+  extends: .android_setup
+  script:
+    - bash hydroxy_controllers/hydroxy_rc/android/build-apk.sh --release --abi arm64-v8a   --out "$CI_PROJECT_DIR/releases/hydroxy_rc_arm64-v8a.apk"
+    - bash hydroxy_controllers/hydroxy_rc/android/build-apk.sh --release --abi armeabi-v7a --out "$CI_PROJECT_DIR/releases/hydroxy_rc_armeabi-v7a.apk"
+    - bash hydroxy_controllers/hydroxy_rc/android/build-apk.sh --release --abi x86_64      --out "$CI_PROJECT_DIR/releases/hydroxy_rc_x86_64.apk"
+    - bash hydroxy_controllers/hydroxy_rc/android/build-apk.sh --release --abi universal   --out "$CI_PROJECT_DIR/releases/hydroxy_rc_universal.apk"
+
+  artifacts:
+    expire_in: 2 hours
+    paths:
+      - releases/
+
+# ==============================================================================
+#  WINDOWS x86_64 — Hydroxide, Hydroxy RC (Installers + Zips), Daemon & TUI
+# ==============================================================================
+build_windows:
   stage: build
   tags:
     - saas-windows-medium-amd64
@@ -300,78 +249,37 @@ build_windows_flutter:
     - $ErrorActionPreference = "Stop"
     - New-Item -ItemType Directory -Force -Path releases | Out-Null
 
-    # Install Rust, Inno Setup, and exact Flutter version
     - Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile "rustup-init.exe"
     - .\rustup-init.exe -y --default-toolchain stable --default-host x86_64-pc-windows-msvc
-    - choco install innosetup --confirm --no-progress
-    - git clone --depth 1 --branch "$env:FLUTTER_VERSION" https://github.com/flutter/flutter.git C:\flutter
-    - $env:PATH = "$env:USERPROFILE\.cargo\bin;C:\flutter\bin;C:\Program Files (x86)\Inno Setup 6;$env:PATH"
+    - choco install innosetup nasm --confirm --no-progress
+    - $env:PATH = "$env:USERPROFILE\.cargo\bin;C:\Program Files (x86)\Inno Setup 6;C:\Program Files\NASM;$env:PATH"
 
-    - flutter config --no-analytics --enable-windows-desktop
+    - cargo build --release --bins -p hydroxide -p hydroxy_rc -p hydroxy_daemon -p hydroxy_rc_tui
 
-    # Build from a real short path (C:\b) so cargokit's .rlib paths stay well under Windows MAX_PATH (260 chars)
-    - cmd /c 'robocopy "%CI_PROJECT_DIR%" C:\b /E /XD .git releases /NFL /NDL /NJH /NJS /NC /NS /NP & if errorlevel 8 (exit /b 1) else (exit /b 0)'
+    # Read centralized workspace version from root Cargo.toml
+    - $APP_VERSION = ([regex]::Match((Get-Content -Raw Cargo.toml), '(?ms)\[workspace\.package\].*?^\s*version\s*=\s*"([^"]+)"')).Groups[1].Value
+    - Write-Host "Packaging Windows binaries for version $APP_VERSION"
 
-    # Generate Freezed files in shared hydroxy_cui package
-    - Push-Location C:\b\hydroxy_cui
-    - flutter pub get
-    - dart run build_runner build --delete-conflicting-outputs
-    - Pop-Location
-
-    # 1. Hydroxide (Standalone Client)
-    - Push-Location C:\b\hydroxy_clients\hydroxide
-    - flutter pub get
-    - flutter build windows --release
-    - $APP_VERSION = ((Get-Content pubspec.yaml | Select-String -Pattern '^version:' | Select-Object -First 1).Line -split '\s+')[1].Split('+')[0].Trim()
-    - iscc.exe "windows\installer.iss" "/DAppVersion=$APP_VERSION"
-    - Copy-Item -Path "installers\*.exe" -Destination "$env:CI_PROJECT_DIR\releases\" -Force
-    - Pop-Location
-
-    # 2. Hydroxy RC (Remote Controller)
-    - Push-Location C:\b\hydroxy_controllers\hydroxy_rc
-    - flutter pub get
-    - dart run build_runner build --delete-conflicting-outputs
-    - flutter build windows --release
-    - $RC_VERSION = ((Get-Content pubspec.yaml | Select-String -Pattern '^version:' | Select-Object -First 1).Line -split '\s+')[1].Split('+')[0].Trim()
-    - iscc.exe "windows\installer.iss" "/DAppVersion=$RC_VERSION"
-    - Copy-Item -Path "installers\*.exe" -Destination "$env:CI_PROJECT_DIR\releases\" -Force
-    - Pop-Location
-
-  artifacts:
-    expire_in: 2 hours
-    paths:
-      - releases/
-
-# ==============================================================================
-#  RUST BINARIES (Windows x86_64) — hydroxy_daemon & hydroxy_rc_tui
-# ==============================================================================
-build_rust_windows:
-  stage: build
-  tags:
-    - saas-windows-medium-amd64
-  extends: .build_rules
-  script:
-    - $ErrorActionPreference = "Stop"
-    - New-Item -ItemType Directory -Force -Path releases | Out-Null
-
-    - Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile "rustup-init.exe"
-    - .\rustup-init.exe -y --default-toolchain stable --default-host x86_64-pc-windows-msvc
-    - $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
-
-    - cargo build --release -p hydroxy_daemon -p hydroxy_rc_tui
-
+    # Portable archives
+    - Compress-Archive -Path target\release\hydroxide.exe -DestinationPath "releases\hydroxy_torrent_x86_64_windows.zip" -Force
+    - Compress-Archive -Path target\release\hydroxy_rc.exe -DestinationPath "releases\hydroxy_rc_x86_64_windows.zip" -Force
     - Compress-Archive -Path target\release\hydroxy_daemon.exe -DestinationPath "releases\hydroxy_daemon_x86_64_windows.zip" -Force
     - Compress-Archive -Path target\release\hydroxy_rc_tui.exe -DestinationPath "releases\hydroxy_rc_tui_x86_64_windows.zip" -Force
 
+    # Inno Setup installers
+    - iscc.exe "hydroxy_clients\hydroxide\windows\installer.iss" "/DAppVersion=$APP_VERSION"
+    - iscc.exe "hydroxy_controllers\hydroxy_rc\windows\installer.iss" "/DAppVersion=$APP_VERSION"
+    - Copy-Item -Path "target\installers\*.exe" -Destination "releases\" -Force
+
   artifacts:
     expire_in: 2 hours
     paths:
       - releases/
 
 # ==============================================================================
-#  RUST BINARIES (macOS aarch64 & x86_64) — hydroxy_daemon & hydroxy_rc_tui
+#  MACOS (aarch64 + x86_64) — Universal GUI DMGs + Daemon & TUI Tarballs
 # ==============================================================================
-build_rust_macos:
+build_macos:
   stage: build
   tags:
     - saas-macos-medium-m1
@@ -382,72 +290,108 @@ build_rust_macos:
     - curl https://sh.rustup.rs -sSf | sh -s -- -y
     - source "$HOME/.cargo/env"
     - rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
     - mkdir -p releases
+
+    - APP_VERSION="$(awk -F'"' '/^\[workspace\.package\]/{in_pkg=1;next} /^\[/{in_pkg=0} in_pkg && /^version[[:space:]]*=/{print $2; exit}' Cargo.toml)"
+    - echo "Packaging macOS binaries for version $APP_VERSION"
 
     - |
       for target in aarch64-apple-darwin x86_64-apple-darwin; do
-        cargo build --release --target "$target" -p hydroxy_daemon -p hydroxy_rc_tui
+        cargo build --release --target "$target" --bins -p hydroxide -p hydroxy_rc -p hydroxy_daemon -p hydroxy_rc_tui
         ARCH_NAME="${target%%-*}"
         tar -czf "releases/hydroxy_daemon_${ARCH_NAME}_macos.tar.gz" -C "target/${target}/release" hydroxy_daemon
         tar -czf "releases/hydroxy_rc_tui_${ARCH_NAME}_macos.tar.gz" -C "target/${target}/release" hydroxy_rc_tui
       done
 
-  artifacts:
-    expire_in: 2 hours
-    paths:
-      - releases/
-
-# ==============================================================================
-#  MACOS FLUTTER APPS (Hydroxide & Hydroxy RC)
-# ==============================================================================
-build_macos_flutter:
-  stage: build
-  tags:
-    - saas-macos-medium-m1
-  image: macos-15-xcode-16
-  extends: .build_rules
-  script:
-    - set -euo pipefail
-    - curl https://sh.rustup.rs -sSf | sh -s -- -y
-    - source "$HOME/.cargo/env"
-    - rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-    - git clone --depth 1 --branch "${FLUTTER_VERSION}" https://github.com/flutter/flutter.git "$HOME/flutter"
-    - export PATH="$HOME/flutter/bin:$PATH"
-    - flutter config --no-analytics --enable-macos-desktop
-
-    - mkdir -p releases
-
-    # Generate Freezed files in shared hydroxy_cui package
-    - (cd hydroxy_cui && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
-
-    # 1. Hydroxide (Standalone Client) -> .dmg
+    # Helper to create a universal .app + .dmg from lipo'd Rust binaries
     - |
-      (
-        cd hydroxy_clients/hydroxide
-        flutter pub get
-        flutter build macos --release
-        rm -rf dmg_staging
-        mkdir -p dmg_staging
-        cp -R build/macos/Build/Products/Release/hydroxy_torrent.app dmg_staging/
-        ln -s /Applications dmg_staging/Applications
-        hdiutil create -volname "Hydroxy Torrent" -srcfolder dmg_staging -ov -format UDZO "$CI_PROJECT_DIR/releases/hydroxy_torrent_universal_macos.dmg"
-      )
+      make_macos_dmg() {
+        local BIN_NAME="$1"
+        local APP_DISPLAY="$2"
+        local BUNDLE_ID="$3"
+        local ICON_PNG="$4"
+        local DMG_OUT="$5"
 
-    # 2. Hydroxy RC (Remote Controller) -> .dmg
-    - |
-      (
-        cd hydroxy_controllers/hydroxy_rc
-        flutter pub get
-        dart run build_runner build --delete-conflicting-outputs
-        flutter build macos --release
-        rm -rf dmg_staging
-        mkdir -p dmg_staging
-        cp -R build/macos/Build/Products/Release/hydroxy_rc.app dmg_staging/
-        ln -s /Applications dmg_staging/Applications
-        hdiutil create -volname "Hydroxy RC" -srcfolder dmg_staging -ov -format UDZO "$CI_PROJECT_DIR/releases/hydroxy_rc_universal_macos.dmg"
-      )
+        local STAGING="target/macos_dmg/${BIN_NAME}"
+        local APP_DIR="${STAGING}/${APP_DISPLAY}.app"
+        rm -rf "$STAGING"
+        mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
+
+        lipo -create \
+          "target/aarch64-apple-darwin/release/${BIN_NAME}" \
+          "target/x86_64-apple-darwin/release/${BIN_NAME}" \
+          -output "${APP_DIR}/Contents/MacOS/${BIN_NAME}"
+        chmod +x "${APP_DIR}/Contents/MacOS/${BIN_NAME}"
+
+        # Build .icns from PNG logo
+        local ICONSET="${STAGING}/AppIcon.iconset"
+        mkdir -p "$ICONSET"
+        for sz in 16 32 128 256 512; do
+          sips -z "$sz" "$sz" "$ICON_PNG" --out "${ICONSET}/icon_${sz}x${sz}.png" >/dev/null
+          sz2=$((sz * 2))
+          sips -z "$sz2" "$sz2" "$ICON_PNG" --out "${ICONSET}/icon_${sz}x${sz}@2x.png" >/dev/null
+        done
+        iconutil -c icns "$ICONSET" -o "${APP_DIR}/Contents/Resources/AppIcon.icns"
+        rm -rf "$ICONSET"
+
+        cat > "${APP_DIR}/Contents/Info.plist" <<EOF
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+      <dict>
+        <key>CFBundleName</key>
+        <string>${APP_DISPLAY}</string>
+        <key>CFBundleDisplayName</key>
+        <string>${APP_DISPLAY}</string>
+        <key>CFBundleExecutable</key>
+        <string>${BIN_NAME}</string>
+        <key>CFBundleIdentifier</key>
+        <string>${BUNDLE_ID}</string>
+        <key>CFBundlePackageType</key>
+        <string>APPL</string>
+        <key>CFBundleShortVersionString</key>
+        <string>${APP_VERSION}</string>
+        <key>CFBundleVersion</key>
+        <string>${APP_VERSION}</string>
+        <key>CFBundleIconFile</key>
+        <string>AppIcon</string>
+        <key>NSHighResolutionCapable</key>
+        <true/>
+        <key>CFBundleURLTypes</key>
+        <array>
+          <dict>
+            <key>CFBundleURLName</key>
+            <string>Magnet URI</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+              <string>magnet</string>
+            </array>
+          </dict>
+        </array>
+        <key>CFBundleDocumentTypes</key>
+        <array>
+          <dict>
+            <key>CFBundleTypeName</key>
+            <string>BitTorrent Document</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+              <string>torrent</string>
+            </array>
+          </dict>
+        </array>
+      </dict>
+      </plist>
+      EOF
+
+        codesign --force --deep --sign - "${APP_DIR}" || true
+        ln -s /Applications "${STAGING}/Applications"
+        hdiutil create -volname "${APP_DISPLAY}" -srcfolder "${STAGING}" -ov -format UDZO "${DMG_OUT}"
+      }
+
+      make_macos_dmg "hydroxide"  "Hydroxy Torrent" "io.gitlab.ForTheCommunity.hydroxy_torrent" "assets/logo/hydroxy_torrent_logo.png" "releases/hydroxy_torrent_universal_macos.dmg"
+      make_macos_dmg "hydroxy_rc" "Hydroxy RC"      "io.gitlab.ForTheCommunity.hydroxy_rc"      "assets/logo/hydroxy_rc_logo.png"      "releases/hydroxy_rc_universal_macos.dmg"
 
   artifacts:
     expire_in: 2 hours
@@ -462,27 +406,21 @@ publish_gitlab_release:
   image: registry.gitlab.com/gitlab-org/release-cli:latest
   extends: .tag_release_rules
   needs:
-    - job: build_hydroxide_android
-      artifacts: true
-    - job: build_hydroxide_linux
+    - job: build_linux
       artifacts: true
     - job: build_hydroxide_flatpak
       artifacts: true
-    - job: build_hydroxy_rc_android
-      artifacts: true
-    - job: build_hydroxy_rc_linux_web
-      artifacts: true
     - job: build_hydroxy_rc_flatpak
       artifacts: true
-    - job: build_rust_linux
+    - job: build_web
       artifacts: true
-    - job: build_windows_flutter
+    - job: build_hydroxide_android
       artifacts: true
-    - job: build_rust_windows
+    - job: build_hydroxy_rc_android
       artifacts: true
-    - job: build_rust_macos
+    - job: build_windows
       artifacts: true
-    - job: build_macos_flutter
+    - job: build_macos
       artifacts: true
   script:
     - set -euo pipefail

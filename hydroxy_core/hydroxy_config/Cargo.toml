@@ -1,14 +1,14 @@
 [package]
 name = "hydroxy_config"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 
 [dependencies]
 hydroxy_storage_io = { path = "../hydroxy_storage_io" }
 
 # third party dependencies
 serde = { version = "1.0.230", features = ["derive"] }
-toml = "1.2.3+spec-1.1.0"
+toml = "1.2.3"
 thiserror = "2.0.27"
 directories = "6.0.0"
 tracing = "0.1.45"

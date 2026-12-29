@@ -949,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxide"
-version = "0.1.0-beta.5"
+version = "0.1.0-beta.6"
 dependencies = [
  "base64 0.23.1",
  "hydroxy_config",
@@ -968,15 +968,14 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_bencode"
-version = "0.0.0"
+version = "0.1.0-beta.6"
 dependencies = [
- "anyhow",
  "thiserror 2.0.27",
 ]
 
 [[package]]
 name = "hydroxy_config"
-version = "0.1.0"
+version = "0.1.0-beta.6"
 dependencies = [
  "base64 0.23.1",
  "directories",
@@ -991,7 +990,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_daemon"
-version = "0.1.0-beta.5"
+version = "0.1.0-beta.6"
 dependencies = [
  "axum",
  "flate2",
@@ -1007,7 +1006,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_dht"
-version = "0.1.0"
+version = "0.1.0-beta.6"
 dependencies = [
  "hydroxy_bencode",
  "rand 0.10.5",
@@ -1019,7 +1018,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_engine"
-version = "0.1.0"
+version = "0.1.0-beta.6"
 dependencies = [
  "anyhow",
  "axum",
@@ -1051,7 +1050,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_peer_wire_proto"
-version = "0.1.0"
+version = "0.1.0-beta.6"
 dependencies = [
  "anyhow",
  "thiserror 2.0.27",
@@ -1060,7 +1059,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_rc"
-version = "0.1.0-beta.5"
+version = "0.1.0-beta.6"
 dependencies = [
  "hydroxy_ui",
  "hydroxy_ui_core",
@@ -1070,7 +1069,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_rc_tui"
-version = "0.1.0-beta.5"
+version = "0.1.0-beta.6"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1086,7 +1085,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_state"
-version = "0.1.0"
+version = "0.1.0-beta.6"
 dependencies = [
  "chrono",
  "hydroxy_bencode",
@@ -1100,7 +1099,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_storage_io"
-version = "0.1.0"
+version = "0.1.0-beta.6"
 dependencies = [
  "hydroxy_utils",
  "thiserror 2.0.27",
@@ -1110,17 +1109,14 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_tracker"
-version = "0.1.0"
+version = "0.1.0-beta.6"
 dependencies = [
- "anyhow",
  "base64 0.23.1",
  "hydroxy_bencode",
- "hydroxy_utils",
  "rand 0.10.5",
  "reqwest",
  "rustls-pki-types",
  "serde_json",
- "sha1",
  "thiserror 2.0.27",
  "tokio",
  "tokio-rustls",
@@ -1131,7 +1127,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_ui"
-version = "0.1.0"
+version = "0.1.0-beta.6"
 dependencies = [
  "base64 0.23.1",
  "hydroxy_ui_core",
@@ -1142,7 +1138,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_ui_core"
-version = "0.1.0"
+version = "0.1.0-beta.6"
 dependencies = [
  "base64 0.23.1",
  "directories",
@@ -1156,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_utils"
-version = "0.1.0"
+version = "0.1.0-beta.6"
 dependencies = [
  "hydroxy_bencode",
  "rand 0.10.5",
@@ -1166,7 +1162,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_utp"
-version = "0.1.0"
+version = "0.1.0-beta.6"
 
 [[package]]
 name = "hyper"

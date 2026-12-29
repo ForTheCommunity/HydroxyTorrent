@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Hydroxy Torrent
+GenericName=BitTorrent Client
+Comment=Standalone BitTorrent client powered by HydroxyTorrent.
+Exec=hydroxide %u
+Icon=io.gitlab.ForTheCommunity.hydroxy_torrent
+Terminal=false
+Type=Application
+Categories=Network;FileTransfer;P2P;
+MimeType=x-scheme-handler/magnet;application/x-bittorrent;
+Keywords=Torrent;Torrents Client;P2P;Magnet;
+StartupWMClass=io.gitlab.ForTheCommunity.hydroxy_torrent

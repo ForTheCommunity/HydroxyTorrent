@@ -7,6 +7,10 @@ members = [
     "hydroxy_cui/*",
 ]
 
+[workspace.package]
+version = "0.1.0-beta.6"
+edition = "2024"
+
 # Keep dev builds and linking fast (recommended by Rune docs; preserves app crate
 # file:line backtraces while dropping huge DWARF tables from dependencies).
 [profile.dev]

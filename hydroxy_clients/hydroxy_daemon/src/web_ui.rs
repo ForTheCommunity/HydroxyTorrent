@@ -9,12 +9,14 @@ use tracing::{info, warn};
 
 const DAEMON_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Ensures the Flutter Web UI bundle (`index.html` + assets) is present in
+/// Ensures the Hydroxy RC Web UI bundle (`index.html` + assets) is present in
 /// `HydroxyConfig::data_dir()/web_ui`. If missing, downloads the matching
 /// release archive from GitHub Releases and safely extracts it.
 pub async fn ensure_web_ui_installed() {
-    // In local development, server.rs serves directly from the Flutter build dir.
-    if Path::new("hydroxy_controllers/hydroxy_rc/build/web/index.html").exists() {
+    // In local development, server.rs serves directly from the local web build dir.
+    if Path::new("target/hydroxy_rc_web_ui/index.html").exists()
+        || Path::new("hydroxy_controllers/hydroxy_rc/build/web/index.html").exists()
+    {
         return;
     }
 

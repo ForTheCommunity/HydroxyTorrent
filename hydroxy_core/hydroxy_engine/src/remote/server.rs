@@ -115,19 +115,21 @@ pub async fn start_server(
         .with_state(server_state);
 
     if web_ui_enabled {
-        let web_ui_path =
-            if std::path::Path::new("hydroxy_controllers/hydroxy_rc/build/web/index.html").exists()
-            {
-                std::path::PathBuf::from("hydroxy_controllers/hydroxy_rc/build/web")
-            } else {
-                let project_data_dir =
-                    HydroxyConfig::data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-                let p = project_data_dir.join("web_ui");
-                if !p.exists() {
-                    let _ = fs::create_dir_all(&p).await;
-                }
-                p
-            };
+        let web_ui_path = if std::path::Path::new("target/hydroxy_rc_web_ui/index.html").exists() {
+            std::path::PathBuf::from("target/hydroxy_rc_web_ui")
+        } else if std::path::Path::new("hydroxy_controllers/hydroxy_rc/build/web/index.html")
+            .exists()
+        {
+            std::path::PathBuf::from("hydroxy_controllers/hydroxy_rc/build/web")
+        } else {
+            let project_data_dir =
+                HydroxyConfig::data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+            let p = project_data_dir.join("web_ui");
+            if !p.exists() {
+                let _ = fs::create_dir_all(&p).await;
+            }
+            p
+        };
 
         let index_file = web_ui_path.join("index.html");
         if index_file.exists() {

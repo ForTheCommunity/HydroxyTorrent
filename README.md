@@ -124,14 +124,14 @@ HydroxyTorrent
 ├── hydroxy_core            # BitTorrent Protocol Implementation
 │
 ├── hydroxy_clients         # Hydroxy Torrent Clients
-│   ├── hydroxy_daemon      # Headless background daemon for linux(servers).
-│   └── hydroxide           # Standalone GUI client (Android, Windows & Linux)
+│   ├── hydroxy_daemon      # Headless background daemon for servers/Linux
+│   └── hydroxide           # Standalone GUI client (Android, Windows, Linux & macOS)
 │
-├── hydroxy_controllers     # Remote Controllers for controlling Hydroxy Torrent Instance.
-│   ├── hydroxy_rc          # Remote Web-UI & GUI Controllers for Android, Windows & Linux. 
-│   └── hydroxy_rc_tui      # TUI remote controller
+├── hydroxy_controllers     # Remote Controllers for controlling a Hydroxy Torrent Daemon
+│   ├── hydroxy_rc          # Remote GUI & WebAssembly Web UI controller
+│   └── hydroxy_rc_tui      # Terminal UI (TUI) remote controller
 │
-└── hydroxy_cui              # Common Flutter UI package used by both `Hydroxy Torrent (GUI)` & `Hydroxy Remote Controllers (GUI)`
+└── hydroxy_cui             # Shared Rust UI crates (`hydroxy_ui_core` & `hydroxy_ui`, powered by Rune)
 ```
 
 ---

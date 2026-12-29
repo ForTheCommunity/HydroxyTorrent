@@ -1,53 +1,48 @@
 # Contributing to HydroxyTorrent
 
-Thank you for your interest in contributing to **HydroxyTorrent**! This repository is a monorepo containing the Rust BitTorrent engine, standalone clients, remote controllers, and shared UI library.
+Thank you for your interest in contributing to **HydroxyTorrent**! This repository is a pure-Rust monorepo containing the BitTorrent engine, standalone clients, remote controllers, and shared Rune UI library.
 
 ---
 
-## Component Contributing Guides
+## Workspace Components
 
-Each app and library has its own dedicated contributing guide with component-specific setup, build commands, and packaging instructions (such as Flatpak):
-
-| Component | Type | Description | Guide |
+| Component | Path | Description | Guide |
 | :--- | :--- | :--- | :--- |
-| **Hydroxide** | Flutter + Rust (FRB) | Standalone BitTorrent client for Android, Linux, Windows, and macOS | [hydroxy_clients/hydroxide/CONTRIBUTING.md](./hydroxy_clients/hydroxide/CONTRIBUTING.md) |
-| **Hydroxy Daemon** | Rust | Headless BitTorrent background daemon with HTTP/WebSocket API & Web UI hosting | [hydroxy_clients/hydroxy_daemon/CONTRIBUTING.md](./hydroxy_clients/hydroxy_daemon/CONTRIBUTING.md) |
-| **Hydroxy RC** | Flutter (Dart) | Remote controller GUI & Web UI for `hydroxy_daemon` (no Rust required) | [hydroxy_controllers/hydroxy_rc/CONTRIBUTING.md](./hydroxy_controllers/hydroxy_rc/CONTRIBUTING.md) |
-| **Hydroxy RC TUI** | Rust (Ratatui) | Terminal UI remote controller for `hydroxy_daemon` | [hydroxy_controllers/hydroxy_rc_tui/CONTRIBUTING.md](./hydroxy_controllers/hydroxy_rc_tui/CONTRIBUTING.md) |
-| **Hydroxy CUI** | Flutter Package | Shared Flutter UI widgets, theme, models, and state used by Hydroxide & Hydroxy RC | [hydroxy_cui/CONTRIBUTING.md](./hydroxy_cui/CONTRIBUTING.md) |
-| **Hydroxy Core** | Rust Crates | Core BitTorrent engine and protocol crates (bencode, tracker, DHT, PWP, storage, etc.) | [hydroxy_core/CONTRIBUTING.md](./hydroxy_core/CONTRIBUTING.md) |
+| **Hydroxide** | `hydroxy_clients/hydroxide` | Standalone GUI BitTorrent client (Linux, Windows, macOS, Android) with embedded engine | — |
+| **Hydroxy Daemon** | `hydroxy_clients/hydroxy_daemon` | Headless BitTorrent background daemon with HTTP/SSE API & Web UI hosting | [hydroxy_clients/hydroxy_daemon/CONTRIBUTING.md](./hydroxy_clients/hydroxy_daemon/CONTRIBUTING.md) |
+| **Hydroxy RC** | `hydroxy_controllers/hydroxy_rc` | Remote controller GUI & WebAssembly Web UI for `hydroxy_daemon` | — |
+| **Hydroxy RC TUI** | `hydroxy_controllers/hydroxy_rc_tui` | Terminal UI (Ratatui) remote controller for `hydroxy_daemon` | [hydroxy_controllers/hydroxy_rc_tui/CONTRIBUTING.md](./hydroxy_controllers/hydroxy_rc_tui/CONTRIBUTING.md) |
+| **Hydroxy CUI** | `hydroxy_cui/` (`hydroxy_ui_core`, `hydroxy_ui`) | Shared UI models/backend layer and Rune UI views used by Hydroxide & Hydroxy RC | — |
+| **Hydroxy Core** | `hydroxy_core/*` | Core BitTorrent engine and protocol crates (bencode, tracker, DHT, PWP, storage, etc.) | [hydroxy_core/CONTRIBUTING.md](./hydroxy_core/CONTRIBUTING.md) |
 
 ---
 
 ## General Development Setup
 
-### 1. Fork Gitlab Repo & Clone forked Repository
+### 1. Fork & Clone
 
-- **GitLab (Development Repo):**
-  ```bash
-  git clone https://gitlab.com/<Your_Username>/Hydroxy_Torrent.git
-  cd Hydroxy_Torrent
-  ```
+```bash
+git clone https://gitlab.com/<Your_Username>/Hydroxy_Torrent.git
+cd Hydroxy_Torrent
+```
 
 ### 2. Prerequisites
 
-Depending on which component you are working on, you will need some or all of the following tools:
-
-- **Rust & Cargo:** Install via [rustup](https://rustup.rs/).
-- **Flutter & Dart SDK:** Install via the [Flutter installation guide](https://docs.flutter.dev/get-started/install).
-- **Flutter Rust Bridge Codegen** *(only needed for `hydroxide`)*:
-  ```bash
-  cargo install flutter_rust_bridge_codegen
-  ```
+- **Rust & Cargo (Edition 2024):** Install via [rustup](https://rustup.rs/).
 - **Just** *(recommended command runner)*: Install via [just](https://github.com/casey/just#installation).
-
-> **Version Reference:** See [`hydroxy_clients/hydroxide/.current_versions.txt`](./hydroxy_clients/hydroxide/.current_versions.txt) for the exact Flutter and Rust versions currently used by this repository.
+- **WebAssembly Web UI** *(optional)*:
+  ```bash
+  rustup target add wasm32-unknown-unknown
+  cargo install wasm-bindgen-cli --version 0.2.129 --locked
+  ```
+- **Android APKs** *(optional)*: Android SDK (`ANDROID_HOME`), Android NDK, `kotlinc`, JDK 17+, and Rust Android targets:
+  ```bash
+  rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+  ```
 
 ---
 
 ## Root Workspace Commands (`just`)
-
-You can run workspace-wide Rust and install commands directly from the repository root:
 
 ```bash
 # List all available root recipes
@@ -59,24 +54,47 @@ just c
 # Run all Rust workspace tests
 just t
 
+# Run UI unit tests only (hydroxy_ui_core + hydroxy_ui)
+just test-ui
+
 # Format all Rust code
 just f
+
+# Run desktop GUI apps
+just hydroxide
+just rc
+
+# Build the WebAssembly Web UI bundle (served by hydroxy_daemon)
+just web
+
+# Build Android APKs (arm64-v8a, armeabi-v7a, x86_64, or universal)
+just android-hydroxide arm64-v8a
+just android-rc arm64-v8a
+
+# Build Linux Flatpak bundles (offline sandboxed via flatpak-builder)
+just flatpak-hydroxide
+just flatpak-rc
 
 # Install hydroxy_daemon, hydroxy_rc_tui, and build the hydroxy_rc Web UI
 just install
 
-# Clean Rust and Flutter build artifacts
+# Clean Cargo build artifacts
 just clean
 ```
 
 ---
 
+## Versioning
+
+All workspace crate versions are centralized in `[workspace.package]` inside the root [Cargo.toml](./Cargo.toml). Android APK builds, Windows installers, and macOS `.app` bundles automatically read the version from root `Cargo.toml`.
+
+---
+
 ## Submitting Changes
 
-1. Create a feature or fix branch from `main` (e.g., `git checkout -b fix/my-fix`).
-2. Follow the setup, code generation, and test steps in the relevant component's `CONTRIBUTING.md`.
-3. Make sure checks pass (`just c`, `just t`, `just f` for Rust; `flutter analyze` / `dart format` for Flutter).
-4. Open a Merge Request on [GitLab](https://gitlab.com/ForTheCommunity/Hydroxy_Torrent/-/merge_requests).
+1. Create a feature or fix branch (e.g., `git checkout -b fix/my-fix`).
+2. Make sure checks pass (`just c`, `just t`, `just f`).
+3. Open a Merge Request on [GitLab](https://gitlab.com/ForTheCommunity/Hydroxy_Torrent/-/merge_requests).
 
 ---
 
@@ -84,4 +102,4 @@ just clean
 
 - **Issues & Feature Requests:** [GitLab Issues](https://gitlab.com/ForTheCommunity/Hydroxy_Torrent/-/issues)
 - **Matrix Chat Space:** [`#HydroxyTorrent:matrix.org`](https://matrix.to/#/#HydroxyTorrent:matrix.org)
-- **License:** This project is released into the public domain under **The Unlicense** (see [LICENSE](./LICENSE)). By contributing, you agree that your contributions are released under the same terms.
+- **License:** This project is released into the public domain under **The Unlicense** (see [UNLICENSE](./UNLICENSE)). By contributing, you agree that your contributions are released under the same terms.

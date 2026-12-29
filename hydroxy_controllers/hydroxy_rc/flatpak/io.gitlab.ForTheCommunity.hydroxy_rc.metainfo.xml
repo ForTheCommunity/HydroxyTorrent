@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.gitlab.ForTheCommunity.hydroxy_rc</id>
+
+  <name>Hydroxy RC</name>
+  <developer id="io.gitlab.forthecommunity">
+    <name>ForTheCommunity</name>
+  </developer>
+  <summary>Remote Controller for Hydroxy Torrent Daemon</summary>
+
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Unlicense</project_license>
+
+  <url type="homepage">https://gitlab.com/ForTheCommunity/Hydroxy_Torrent</url>
+  <url type="vcs-browser">https://gitlab.com/ForTheCommunity/Hydroxy_Torrent</url>
+  <url type="bugtracker">https://gitlab.com/ForTheCommunity/Hydroxy_Torrent/-/issues</url>
+  <url type="contribute">https://gitlab.com/ForTheCommunity/Hydroxy_Torrent/-/blob/main/CONTRIBUTING.md</url>
+  <url type="help">https://gitlab.com/ForTheCommunity/Hydroxy_Torrent#support</url>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+
+  <description>
+    <p>
+      Hydroxy RC is the official cross-platform Remote Controller for managing
+      a Hydroxy Torrent Daemon over HTTP from desktop, mobile, or the web.
+    </p>
+    <p>
+      What you get from the Hydroxy Suite:
+    </p>
+    <ul>
+      <li>Hydroxy RC: Remote GUI controller and Web UI for managing a Hydroxy Daemon from Linux, Windows, macOS, Android, or any browser.</li>
+      <li>Hydroxy Daemon: Headless background BitTorrent daemon for servers and desktops (Linux, Windows, and macOS).</li>
+      <li>Hydroxide: Standalone BitTorrent GUI client for Linux, Windows, macOS, and Android.</li>
+      <li>Hydroxy RC TUI: Lightweight terminal user interface for controlling a Hydroxy Daemon locally or over SSH.</li>
+    </ul>
+    <p>
+      Features:
+    </p>
+    <ul>
+      <li>Remote Daemon Control: Connect and authenticate securely to a local or remote Hydroxy Daemon over HTTP, with saved account switching.</li>
+      <li>Full Torrent Management: Add magnet links and .torrent files, pause, resume, recheck, reannounce, edit per-torrent limits, remove torrents (with optional file deletion), and toggle sequential downloading.</li>
+      <li>Storage Targets &amp; Categories: Organize downloads across the daemon's configured storage locations and nested categories.</li>
+      <li>Real-Time Monitoring &amp; Logs: Inspect live transfer speeds, piece maps, detailed torrent/peer info, daemon system stats, and built-in major/minor log viewers.</li>
+      <li>Multiple Themes: Built-in Dark, Light, Dracula, and Matrix themes.</li>
+    </ul>
+  </description>
+
+  <content_rating type="oars-1.1" />
+
+  <launchable type="desktop-id">io.gitlab.ForTheCommunity.hydroxy_rc.desktop</launchable>
+  <releases>
+    <release version="0.1.0-beta.6" date="2026-12-29" type="development">
+      <url type="details">https://gitlab.com/ForTheCommunity/Hydroxy_Torrent/-/blob/main/CHANGELOG.md</url>
+    </release>
+    <release version="0.1.0-beta.5" date="2026-12-22" type="development">
+      <url type="details">https://gitlab.com/ForTheCommunity/Hydroxy_Torrent/-/blob/main/CHANGELOG.md</url>
+    </release>
+    <release version="0.1.0-beta.4" date="2026-12-12" type="development">
+      <url type="details">https://gitlab.com/ForTheCommunity/Hydroxy_Torrent/-/blob/main/CHANGELOG.md</url>
+    </release>
+    <release version="0.1.0-beta.3" date="2026-12-11" type="development">
+      <url type="details">https://gitlab.com/ForTheCommunity/Hydroxy_Torrent/-/blob/main/CHANGELOG.md</url>
+    </release>
+    <release version="0.1.0-beta.1" date="2026-12-06" type="development">
+      <url type="details">https://gitlab.com/ForTheCommunity/Hydroxy_Torrent/-/blob/main/CHANGELOG.md</url>
+    </release>
+  </releases>
+  <update_contact>contact@shaswotdhungana.com.np</update_contact>
+  <keywords>
+    <keyword>Torrent</keyword>
+    <keyword>BitTorrent</keyword>
+    <keyword>Remote Controller</keyword>
+    <keyword>Daemon</keyword>
+    <keyword>Magnet</keyword>
+  </keywords>
+</component>

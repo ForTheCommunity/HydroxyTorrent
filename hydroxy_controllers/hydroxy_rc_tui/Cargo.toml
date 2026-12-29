@@ -1,11 +1,11 @@
 [package]
 name = "hydroxy_rc_tui"
-version = "0.1.0-beta.5"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 
 [dependencies]
 directories = "6.0.0"
-toml = "1.2.3+spec-1.1.0"
+toml = "1.2.3"
 ratatui = "0.30.2"
 crossterm = "0.29.0"
 tokio = { version = "1.55.1", features = ["full"] }

@@ -1,7 +1,7 @@
 [package]
 name = "hydroxy_rc"
-version = "0.1.0-beta.5"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 
 [features]
 hot = ["rune/hot", "hydroxy_ui/hot"]

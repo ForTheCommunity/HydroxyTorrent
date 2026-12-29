@@ -36,6 +36,12 @@ android-hydroxide abi="arm64-v8a":
 android-rc abi="arm64-v8a":
 	bash hydroxy_controllers/hydroxy_rc/android/build-apk.sh --abi {{abi}}
 
+flatpak-hydroxide:
+	bash hydroxy_clients/hydroxide/flatpak/build-flatpak.sh --user
+
+flatpak-rc:
+	bash hydroxy_controllers/hydroxy_rc/flatpak/build-flatpak.sh --user
+
 clean:
 	cargo clean
 

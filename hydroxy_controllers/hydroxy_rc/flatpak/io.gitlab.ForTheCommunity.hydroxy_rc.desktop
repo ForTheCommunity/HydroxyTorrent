@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Hydroxy RC
+GenericName=Hydroxy Torrent Remote Controller
+Comment=Remote Controller for Hydroxy Torrent Daemon.
+Exec=hydroxy_rc %u
+Icon=io.gitlab.ForTheCommunity.hydroxy_rc
+Terminal=false
+Type=Application
+Categories=Network;FileTransfer;P2P;
+MimeType=x-scheme-handler/magnet;application/x-bittorrent;
+Keywords=Torrent;P2P;Magnet;Remote;
+StartupWMClass=io.gitlab.ForTheCommunity.hydroxy_rc

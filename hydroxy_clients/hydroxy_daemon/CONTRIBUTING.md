@@ -35,5 +35,5 @@ cargo fmt --check
 
 ## Web UI Integration
 When `web_ui_enabled = true` in `hydroxy_config.toml`:
-- In local development, the daemon automatically serves `hydroxy_controllers/hydroxy_rc/build/web/` if present.
-- In production installs, if `<data_dir>/web_ui/index.html` is missing, `hydroxy_daemon` automatically downloads `hydroxy_rc_<version>_web_ui.tar.gz` from GitHub Releases and extracts it into `<data_dir>/web_ui/`.
+- In local development, the daemon automatically serves `target/hydroxy_rc_web_ui/` (built via `just web`) if present, falling back to `hydroxy_controllers/hydroxy_rc/build/web/`.
+- In production installs, if `<data_dir>/web_ui/index.html` is missing, `hydroxy_daemon` automatically downloads `hydroxy_rc_web_ui.tar.gz` from GitHub Releases and extracts it into `<data_dir>/web_ui/`.
