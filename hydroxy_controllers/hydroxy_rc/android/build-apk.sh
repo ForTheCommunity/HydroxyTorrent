@@ -193,6 +193,7 @@ if [ -n "${FTC_HYDROXY_APK_KEYSTORE_PATH:-}" ] && [ -f "$FTC_HYDROXY_APK_KEYSTOR
   echo "Signing APK with release keystore ($FTC_HYDROXY_APK_KEYSTORE_PATH)..."
   KEY_ALIAS="${FTC_HYDROXY_APK_KEY_ALIAS:-lumo}"
   "$BUILD_TOOLS/apksigner" sign \
+    --v4-signing-enabled false \
     --ks "$FTC_HYDROXY_APK_KEYSTORE_PATH" \
     --ks-key-alias "$KEY_ALIAS" \
     --ks-pass "env:FTC_HYDROXY_APK_STORE_PASSWORD" \
@@ -203,9 +204,10 @@ else
   keytool -genkeypair -noprompt -keystore "$KEYSTORE" -storepass android -keypass android \
     -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
     -dname "CN=Hydroxy RC Debug,O=HydroxyTorrent,C=US" >/dev/null 2>&1
-  "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
+  "$BUILD_TOOLS/apksigner" sign --v4-signing-enabled false --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
     --out "$APK" "$OUT/aligned.apk"
 fi
+rm -f "${APK}.idsig"
 
 echo "Built APK: $APK"
 if [ "$INSTALL" -eq 1 ]; then

@@ -5,7 +5,7 @@ stages:
 variables:
   RUST_IMAGE: "rust:1-bookworm"
   GLAB_VERSION: "1.74.0"
-  KOTLIN_VERSION: "2.1.20"
+  KOTLIN_VERSION: "2.0.21"
   WASM_BINDGEN_VERSION: "0.2.129"
   ANDROID_CMDLINE_TOOLS_ZIP: "commandlinetools-linux-11076708_latest.zip"
   ANDROID_PLATFORM: "android-35"
@@ -28,6 +28,9 @@ variables:
 .android_setup:
   stage: build
   image: $RUST_IMAGE
+  tags:
+    - saas-linux-large-amd64
+  timeout: 2h
   extends: .build_rules
   before_script:
     - set -euo pipefail
@@ -71,6 +74,9 @@ variables:
 build_linux:
   stage: build
   image: $RUST_IMAGE
+  tags:
+    - saas-linux-large-amd64
+  timeout: 2h
   extends: .build_rules
   script:
     - set -euo pipefail
@@ -153,6 +159,9 @@ build_linux:
 .flatpak_setup:
   stage: build
   image: ubuntu:latest
+  tags:
+    - saas-linux-large-amd64
+  timeout: 2h
   extends: .build_rules
   variables:
     DEBIAN_FRONTEND: noninteractive
@@ -191,6 +200,9 @@ build_hydroxy_rc_flatpak:
 build_web:
   stage: build
   image: $RUST_IMAGE
+  tags:
+    - saas-linux-large-amd64
+  timeout: 2h
   extends: .build_rules
   script:
     - set -euo pipefail
@@ -238,39 +250,51 @@ build_hydroxy_rc_android:
       - releases/
 
 # ==============================================================================
-#  WINDOWS x86_64 — Hydroxide, Hydroxy RC (Installers + Zips), Daemon & TUI
+#  WINDOWS x86_64 — Parallel Native MSVC Builds (Hydroxide/Daemon/TUI & RC)
 # ==============================================================================
-build_windows:
+.windows_setup:
   stage: build
   tags:
     - saas-windows-medium-amd64
+  timeout: 2h
   extends: .build_rules
-  script:
+  before_script:
     - $ErrorActionPreference = "Stop"
     - New-Item -ItemType Directory -Force -Path releases | Out-Null
-
+    # Disable Windows Defender scanning on build & Cargo dirs (avoids 3-5x rustc slowdown)
+    - try { Add-MpPreference -ExclusionPath $env:CI_PROJECT_DIR, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup" -ErrorAction SilentlyContinue } catch {}
+    - try { Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue } catch {}
     - Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile "rustup-init.exe"
-    - .\rustup-init.exe -y --default-toolchain stable --default-host x86_64-pc-windows-msvc
+    - .\rustup-init.exe -y --profile minimal --default-toolchain stable --default-host x86_64-pc-windows-msvc
     - choco install innosetup nasm --confirm --no-progress
     - $env:PATH = "$env:USERPROFILE\.cargo\bin;C:\Program Files (x86)\Inno Setup 6;C:\Program Files\NASM;$env:PATH"
+    - $env:CARGO_INCREMENTAL = "0"
 
-    - cargo build --release --bins -p hydroxide -p hydroxy_rc -p hydroxy_daemon -p hydroxy_rc_tui
-
-    # Read centralized workspace version from root Cargo.toml
+build_windows_hydroxide:
+  extends: .windows_setup
+  script:
+    - cargo build --release --bins -p hydroxide -p hydroxy_daemon -p hydroxy_rc_tui
     - $APP_VERSION = ([regex]::Match((Get-Content -Raw Cargo.toml), '(?ms)\[workspace\.package\].*?^\s*version\s*=\s*"([^"]+)"')).Groups[1].Value
-    - Write-Host "Packaging Windows binaries for version $APP_VERSION"
-
-    # Portable archives
+    - Write-Host "Packaging Windows Hydroxide/Daemon/TUI for version $APP_VERSION"
     - Compress-Archive -Path target\release\hydroxide.exe -DestinationPath "releases\hydroxy_torrent_x86_64_windows.zip" -Force
-    - Compress-Archive -Path target\release\hydroxy_rc.exe -DestinationPath "releases\hydroxy_rc_x86_64_windows.zip" -Force
     - Compress-Archive -Path target\release\hydroxy_daemon.exe -DestinationPath "releases\hydroxy_daemon_x86_64_windows.zip" -Force
     - Compress-Archive -Path target\release\hydroxy_rc_tui.exe -DestinationPath "releases\hydroxy_rc_tui_x86_64_windows.zip" -Force
-
-    # Inno Setup installers
     - iscc.exe "hydroxy_clients\hydroxide\windows\installer.iss" "/DAppVersion=$APP_VERSION"
+    - Copy-Item -Path "target\installers\*.exe" -Destination "releases\" -Force
+  artifacts:
+    expire_in: 2 hours
+    paths:
+      - releases/
+
+build_windows_rc:
+  extends: .windows_setup
+  script:
+    - cargo build --release --bin hydroxy_rc
+    - $APP_VERSION = ([regex]::Match((Get-Content -Raw Cargo.toml), '(?ms)\[workspace\.package\].*?^\s*version\s*=\s*"([^"]+)"')).Groups[1].Value
+    - Write-Host "Packaging Windows Hydroxy RC for version $APP_VERSION"
+    - Compress-Archive -Path target\release\hydroxy_rc.exe -DestinationPath "releases\hydroxy_rc_x86_64_windows.zip" -Force
     - iscc.exe "hydroxy_controllers\hydroxy_rc\windows\installer.iss" "/DAppVersion=$APP_VERSION"
     - Copy-Item -Path "target\installers\*.exe" -Destination "releases\" -Force
-
   artifacts:
     expire_in: 2 hours
     paths:
@@ -284,10 +308,11 @@ build_macos:
   tags:
     - saas-macos-medium-m1
   image: macos-15-xcode-16
+  timeout: 2h
   extends: .build_rules
   script:
     - set -euo pipefail
-    - curl https://sh.rustup.rs -sSf | sh -s -- -y
+    - curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal
     - source "$HOME/.cargo/env"
     - rustup target add aarch64-apple-darwin x86_64-apple-darwin
     - mkdir -p releases
@@ -418,7 +443,9 @@ publish_gitlab_release:
       artifacts: true
     - job: build_hydroxy_rc_android
       artifacts: true
-    - job: build_windows
+    - job: build_windows_hydroxide
+      artifacts: true
+    - job: build_windows_rc
       artifacts: true
     - job: build_macos
       artifacts: true
