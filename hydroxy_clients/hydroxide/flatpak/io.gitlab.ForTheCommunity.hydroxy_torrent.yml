@@ -35,6 +35,7 @@ modules:
         skip:
           - .git
           - .flatpak-builder
+          - .flatpak-*.yml
           - target
           - releases
           - build_deps_dir

@@ -43,6 +43,15 @@ if [ ! -e /dev/fuse ] || [ -n "${CI:-}" ]; then
   EXTRA_ARGS+=(--disable-rofiles-fuse)
 fi
 
+# flatpak-builder --sandbox requires all local dir/file sources to live inside the
+# manifest directory, so stage a temporary manifest at the workspace root.
+STAGED_MANIFEST="$ROOT/.flatpak-${APP_ID}.yml"
+trap 'rm -f "$STAGED_MANIFEST"' EXIT
+sed \
+  -e 's|path: ../../../target/|path: target/|g' \
+  -e 's|path: ../../..|path: .|g' \
+  "$MANIFEST" > "$STAGED_MANIFEST"
+
 echo "==> Building Flatpak ($APP_ID)..."
 flatpak-builder \
   "${USER_FLAG[@]}" \
@@ -53,7 +62,7 @@ flatpak-builder \
   --disable-cache \
   --repo="$OUT_DIR/repo" \
   "$OUT_DIR/build-dir" \
-  "$MANIFEST"
+  "$STAGED_MANIFEST"
 
 echo "==> Creating single-file bundle: $FLATPAK_BUNDLE"
 flatpak build-bundle "$OUT_DIR/repo" "$FLATPAK_BUNDLE" "$APP_ID"
