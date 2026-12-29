@@ -6,3 +6,16 @@ members = [
     "hydroxy_core/*",
     "hydroxy_cui/*",
 ]
+
+# Keep dev builds and linking fast (recommended by Rune docs; preserves app crate
+# file:line backtraces while dropping huge DWARF tables from dependencies).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.rune-hot]
+inherits = "dev"
+debug = 0
+incremental = true

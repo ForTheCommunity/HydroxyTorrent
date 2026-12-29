@@ -51,8 +51,8 @@ pub struct BackendCapabilities {
 }
 
 /// Abstract backend interface decoupling Hydroxy UI screens and components from
-/// the underlying transport (direct embedded Rust engine for `hydroxide_rune`,
-/// HTTP REST for `hydroxy_rc_rune` native & WebAssembly).
+/// the underlying transport (direct embedded Rust engine for `hydroxide`,
+/// HTTP REST for `hydroxy_rc` native & WebAssembly).
 pub trait HydroxyBackend: Send + Sync {
     fn meta(&self) -> BackendMeta;
     fn capabilities(&self) -> BackendCapabilities;

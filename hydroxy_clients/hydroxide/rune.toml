@@ -1,0 +1,4 @@
+[dev]
+patch = ["../../hydroxy_cui/hydroxy_ui/src/**/*.rs", "src/**/*.rs"]
+features = []
+bin = "hydroxide"

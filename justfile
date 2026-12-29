@@ -1,24 +1,45 @@
 c:
-	cargo check;
-	cargo clippy;
+	cargo check --workspace
+	cargo clippy --workspace
 
 t:
-	cargo test -- --nocapture
-	
+	cargo test --workspace -- --nocapture
+
 f:
 	cargo fmt
-	
+
 run:
-	clear;
-	cargo run
-	
+	clear
+	cargo run --bin hydroxide
+
+hydroxide:
+	cargo run --bin hydroxide
+
+rc:
+	cargo run --bin hydroxy_rc
+
+dev-hydroxide:
+	cd hydroxy_clients/hydroxide && rune dev
+
+dev-rc:
+	cd hydroxy_controllers/hydroxy_rc && rune dev
+
+test-ui:
+	cargo test -p hydroxy_ui_core -p hydroxy_ui
+
+web:
+	bash hydroxy_controllers/hydroxy_rc/web/build-web.sh
+
+android-hydroxide abi="arm64-v8a":
+	bash hydroxy_clients/hydroxide/android/build-apk.sh --abi {{abi}}
+
+android-rc abi="arm64-v8a":
+	bash hydroxy_controllers/hydroxy_rc/android/build-apk.sh --abi {{abi}}
+
 clean:
 	cargo clean
-	cd hydroxy_cui && flutter clean
-	cd hydroxy_controllers/hydroxy_rc && flutter clean
-	cd hydroxy_clients/hydroxide && flutter clean
-	
+
 install:
-	cd hydroxy_clients/hydroxy_daemon && just install;
-	cd hydroxy_controllers/hydroxy_rc_tui && just install;
-	cd hydroxy_controllers/hydroxy_rc && just build_release_web;
+	cd hydroxy_clients/hydroxy_daemon && just install
+	cd hydroxy_controllers/hydroxy_rc_tui && just install
+	bash hydroxy_controllers/hydroxy_rc/web/build-web.sh

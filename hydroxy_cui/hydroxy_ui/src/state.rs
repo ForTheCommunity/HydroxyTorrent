@@ -63,7 +63,7 @@ pub struct SafSelection {
     pub display_name: String,
 }
 
-/// Pluggable Android platform storage setup bridge (implemented via JNI in `hydroxide_rune`).
+/// Pluggable Android platform storage setup bridge (implemented via JNI in `hydroxide`).
 pub trait AndroidStorageBridge: Send + Sync {
     fn has_all_files_access(&self) -> bool;
     fn request_all_files_access(&self) -> bool;
