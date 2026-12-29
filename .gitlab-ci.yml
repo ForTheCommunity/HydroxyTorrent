@@ -168,7 +168,7 @@ build_linux:
   before_script:
     - set -euo pipefail
     - apt-get update -y
-    - apt-get install -y --no-install-recommends flatpak flatpak-builder git curl ca-certificates
+    - apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils zstd git curl ca-certificates
     - apt-get clean && rm -rf /var/lib/apt/lists/*
     - curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal --default-toolchain stable
     - export PATH="$HOME/.cargo/bin:$PATH"
