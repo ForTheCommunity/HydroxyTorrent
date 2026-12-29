@@ -174,7 +174,8 @@ impl PeerConnectionLimiter {
         current_torrent_peers: usize,
         torrent_limit_override: Option<usize>,
     ) -> bool {
-        let per_torrent_limit = torrent_limit_override.unwrap_or_else(|| self.max_peers_per_torrent());
+        let per_torrent_limit =
+            torrent_limit_override.unwrap_or_else(|| self.max_peers_per_torrent());
         if per_torrent_limit > 0 && current_torrent_peers >= per_torrent_limit {
             return false;
         }
@@ -206,12 +207,7 @@ impl PeerConnectionLimiter {
             }
             if self
                 .active_total_peers
-                .compare_exchange_weak(
-                    current,
-                    current + 1,
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                )
+                .compare_exchange_weak(current, current + 1, Ordering::AcqRel, Ordering::Acquire)
                 .is_ok()
             {
                 return Some(PeerConnectionPermit {
@@ -296,8 +292,7 @@ impl TorrentLimits {
         max_upload_speed_kbps: u64,
         max_peers: usize,
     ) {
-        self.download_limiter
-            .set_rate_kbps(max_download_speed_kbps);
+        self.download_limiter.set_rate_kbps(max_download_speed_kbps);
         self.upload_limiter.set_rate_kbps(max_upload_speed_kbps);
         self.max_peers.store(max_peers, Ordering::Relaxed);
     }

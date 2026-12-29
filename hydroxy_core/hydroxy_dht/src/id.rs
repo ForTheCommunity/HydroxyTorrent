@@ -435,6 +435,9 @@ mod tests {
         // Private / loopback IPs are exempt
         let lan = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10));
         assert!(is_valid_bep42_node_id(&[0u8; 20], lan));
-        assert!(is_valid_bep42_node_id(&[0u8; 20], IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        assert!(is_valid_bep42_node_id(
+            &[0u8; 20],
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        ));
     }
 }

@@ -233,7 +233,10 @@ mod tests {
         let handshake = build_extended_handshake();
         let remote_id = parse_remote_ut_pex_id(&handshake);
         assert_eq!(remote_id, Some(UT_PEX_EXT_ID));
-        assert_eq!(parse_remote_upload_only_id(&handshake), Some(UPLOAD_ONLY_EXT_ID));
+        assert_eq!(
+            parse_remote_upload_only_id(&handshake),
+            Some(UPLOAD_ONLY_EXT_ID)
+        );
         assert_eq!(parse_remote_upload_only_flag(&handshake), None);
     }
 
@@ -243,8 +246,14 @@ mod tests {
         assert_eq!(parse_remote_upload_only_id(&hs), Some(UPLOAD_ONLY_EXT_ID));
         assert_eq!(parse_remote_upload_only_flag(&hs), Some(true));
 
-        assert_eq!(parse_upload_only_message(&build_upload_only_message(true)), Some(true));
-        assert_eq!(parse_upload_only_message(&build_upload_only_message(false)), Some(false));
+        assert_eq!(
+            parse_upload_only_message(&build_upload_only_message(true)),
+            Some(true)
+        );
+        assert_eq!(
+            parse_upload_only_message(&build_upload_only_message(false)),
+            Some(false)
+        );
         assert_eq!(parse_upload_only_message(&[]), None);
     }
 

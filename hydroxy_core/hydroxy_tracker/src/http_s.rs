@@ -277,10 +277,7 @@ mod tests {
 
         // 16-byte public IPv6
         let v6: Ipv6Addr = "2001:db8:85a3::8a2e:370:7334".parse().unwrap();
-        assert_eq!(
-            parse_bep24_external_ip(&v6.octets()),
-            Some(IpAddr::V6(v6))
-        );
+        assert_eq!(parse_bep24_external_ip(&v6.octets()), Some(IpAddr::V6(v6)));
 
         // Unspecified / invalid length rejected
         assert_eq!(parse_bep24_external_ip(&[0, 0, 0, 0]), None);

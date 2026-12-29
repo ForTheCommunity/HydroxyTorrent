@@ -41,8 +41,18 @@ pub fn canonical_peer_priority(a: SocketAddr, b: SocketAddr) -> u32 {
                 [0xFF, 0xFF, 0xFF, 0xFF]
             };
 
-            let ma = [oa[0] & mask[0], oa[1] & mask[1], oa[2] & mask[2], oa[3] & mask[3]];
-            let mb = [ob[0] & mask[0], ob[1] & mask[1], ob[2] & mask[2], ob[3] & mask[3]];
+            let ma = [
+                oa[0] & mask[0],
+                oa[1] & mask[1],
+                oa[2] & mask[2],
+                oa[3] & mask[3],
+            ];
+            let mb = [
+                ob[0] & mask[0],
+                ob[1] & mask[1],
+                ob[2] & mask[2],
+                ob[3] & mask[3],
+            ];
 
             let mut buf = [0u8; 8];
             if ma <= mb {
@@ -131,9 +141,8 @@ pub fn sort_peer_pool(
     if pool.len() <= 1 {
         return;
     }
-    pool.make_contiguous().sort_by_key(|p| {
-        peer_priority_for_local(p, external_v4, external_v6, listen_port)
-    });
+    pool.make_contiguous()
+        .sort_by_key(|p| peer_priority_for_local(p, external_v4, external_v6, listen_port));
 }
 
 #[cfg(test)]

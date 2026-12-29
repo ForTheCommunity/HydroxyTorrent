@@ -413,10 +413,8 @@ impl KRPCMessage {
                     }
                 };
 
-                let read_only = matches!(
-                    dict.get(b"ro".as_slice()),
-                    Some(BencodedValue::Integer(1))
-                );
+                let read_only =
+                    matches!(dict.get(b"ro".as_slice()), Some(BencodedValue::Integer(1)));
 
                 Ok(KRPCMessage::Query {
                     transaction_id,

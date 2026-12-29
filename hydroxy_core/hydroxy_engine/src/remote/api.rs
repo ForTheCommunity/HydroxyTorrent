@@ -226,9 +226,7 @@ pub async fn test_endpoint(
     }
 }
 
-pub async fn auth_status_handler(
-    State(state): State<Arc<ServerState>>,
-) -> impl IntoResponse {
+pub async fn auth_status_handler(State(state): State<Arc<ServerState>>) -> impl IntoResponse {
     Json(serde_json::json!({
         "authenticated": true,
         "username": state.remote_config.username

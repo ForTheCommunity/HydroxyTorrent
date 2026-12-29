@@ -74,11 +74,7 @@ impl MagnetUri {
                 any_selected = true;
             }
         }
-        if any_selected {
-            Some(priorities)
-        } else {
-            None
-        }
+        if any_selected { Some(priorities) } else { None }
     }
 
     pub fn parse(input: &str) -> Result<Self, MagnetParseError> {
@@ -320,7 +316,10 @@ fn parse_bep53_select_only(raw: &str) -> Vec<usize> {
             continue;
         }
         if let Some((start_s, end_s)) = tok.split_once('-') {
-            if let (Ok(start), Ok(end)) = (start_s.trim().parse::<usize>(), end_s.trim().parse::<usize>()) {
+            if let (Ok(start), Ok(end)) = (
+                start_s.trim().parse::<usize>(),
+                end_s.trim().parse::<usize>(),
+            ) {
                 if start <= end {
                     let count = end.saturating_sub(start).saturating_add(1);
                     let remaining = MAX_BEP53_INDICES.saturating_sub(out.len());

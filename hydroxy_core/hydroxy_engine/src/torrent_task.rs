@@ -3383,7 +3383,9 @@ impl TorrentTask {
             }
             connected.remove(&ep);
             if peer_pool.len() < MAX_PEER_POOL_SIZE
-                && !peer_pool.iter().any(|p| p.ip_addr == ep.0 && p.port == ep.1)
+                && !peer_pool
+                    .iter()
+                    .any(|p| p.ip_addr == ep.0 && p.port == ep.1)
             {
                 peer_pool.push_back(Peer {
                     ip_addr: ep.0,
@@ -3440,7 +3442,9 @@ impl TorrentTask {
                 handle.abort();
                 connected.remove(&ep);
                 if peer_pool.len() < MAX_PEER_POOL_SIZE
-                    && !peer_pool.iter().any(|p| p.ip_addr == ep.0 && p.port == ep.1)
+                    && !peer_pool
+                        .iter()
+                        .any(|p| p.ip_addr == ep.0 && p.port == ep.1)
                 {
                     peer_pool.push_back(Peer {
                         ip_addr: ep.0,
