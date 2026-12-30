@@ -18,7 +18,7 @@ abstract class HydroxyBackend {
   String get appSubtitle => 'BitTorrent Client';
 
   /// Fallback application version if Flutter's `version.json` asset is unavailable.
-  String get appVersion => '0.1.0-beta.5';
+  String get appVersion => '0.1.0-beta.6';
 
   /// Configuration for `ftc_updates` (community announcements & app update checks).
   CosmicConfig? get cosmicConfig => null;

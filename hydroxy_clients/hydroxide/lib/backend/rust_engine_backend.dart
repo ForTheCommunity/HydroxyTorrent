@@ -27,7 +27,7 @@ class RustEngineBackend extends HydroxyBackend {
   late final CosmicConfig cosmicConfig = buildHydroxyCosmicConfig(
     appId: 'hydroxy_torrent',
     appName: appTitle,
-    fallbackVersion: 'v$appVersion+5',
+    fallbackVersion: 'v$appVersion+6',
     flatpakId: 'io.gitlab.ForTheCommunity.hydroxy_torrent',
   );
 

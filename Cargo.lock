@@ -1198,7 +1198,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_daemon"
-version = "0.1.0-beta.5"
+version = "0.1.0-beta.6"
 dependencies = [
  "axum",
  "flate2",
@@ -1267,7 +1267,7 @@ dependencies = [
 
 [[package]]
 name = "hydroxy_rc_tui"
-version = "0.1.0-beta.5"
+version = "0.1.0-beta.6"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
