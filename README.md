@@ -81,8 +81,8 @@ Fast, keyboard-driven terminal interface for controlling a Hydroxy Daemon locall
 | **[BEP 0012](https://www.bittorrent.org/beps/bep_0012.html)** | Multitracker Metadata Extension |
 | **[BEP 0014](https://www.bittorrent.org/beps/bep_0014.html)** | Local Peer/Service Discovery (LPD / LSD) |
 | **[BEP 0015](https://www.bittorrent.org/beps/bep_0015.html)** | UDP Tracker Protocol |
-| **[BEP 0016](https://www.bittorrent.org/beps/bep_0016.html)** | Superseeding | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
-| **[BEP 0017](https://www.bittorrent.org/beps/bep_0017.html)** | HTTP Seeding (Hoffman-style) | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
+| **[BEP 0016](https://www.bittorrent.org/beps/bep_0016.html)** | Superseeding |
+| **[BEP 0017](https://www.bittorrent.org/beps/bep_0017.html)** | HTTP Seeding (Hoffman-style) |
 | **[BEP 0019](https://www.bittorrent.org/beps/bep_0019.html)** | WebSeed - HTTP/FTP Seeding (GetRight-style) |
 | **[BEP 0020](https://www.bittorrent.org/beps/bep_0020.html)** | Peer ID Conventions |
 | **[BEP 0021](https://www.bittorrent.org/beps/bep_0021.html)** | Extension for partial seeds |
@@ -91,12 +91,12 @@ Fast, keyboard-driven terminal interface for controlling a Hydroxy Daemon locall
 | **[BEP 0027](https://www.bittorrent.org/beps/bep_0027.html)** | Private Torrents |
 | **[BEP 0032](https://www.bittorrent.org/beps/bep_0032.html)** | IPv6 Extension for DHT |
 | **[BEP 0040](https://www.bittorrent.org/beps/bep_0040.html)** | Canonical Peer Priority |
-| **[BEP 0041](https://www.bittorrent.org/beps/bep_0041.html)** | UDP Tracker Protocol Extensions | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
+| **[BEP 0041](https://www.bittorrent.org/beps/bep_0041.html)** | UDP Tracker Protocol Extensions |
 | **[BEP 0042](https://www.bittorrent.org/beps/bep_0042.html)** | DHT Security extension |
 | **[BEP 0043](https://www.bittorrent.org/beps/bep_0043.html)** | Read-only DHT Nodes |
 | **[BEP 0047](https://www.bittorrent.org/beps/bep_0047.html)** | Padding Files & Extended File Attributes |
 | **[BEP 0048](https://www.bittorrent.org/beps/bep_0048.html)** | Tracker Protocol Extension: Scrape |
-| **[BEP 0051](https://www.bittorrent.org/beps/bep_0051.html)** | DHT Infohash Indexing | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
+| **[BEP 0051](https://www.bittorrent.org/beps/bep_0051.html)** | DHT Infohash Indexing |
 | **[BEP 0053](https://www.bittorrent.org/beps/bep_0053.html)** | Magnet URI Extension |
 | **WebSocket Trackers** | WebTorrent Tracker Extension |
 
