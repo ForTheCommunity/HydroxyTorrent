@@ -52,7 +52,7 @@ impl Resolve for WebSeedDnsResolver {
     }
 }
 
-fn shared_webseed_client() -> &'static reqwest::Client {
+pub(crate) fn shared_webseed_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()

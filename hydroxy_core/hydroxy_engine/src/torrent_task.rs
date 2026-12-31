@@ -22,6 +22,7 @@ use tracing::{info, warn};
 use crate::{
     control::{TorrentCommand, TorrentControlRegistry},
     errors::EngineError,
+    http_seed::{HoffmanSeedWorker, extract_hoffman_http_seeds},
     limitations::{BandwidthLimits, EngineLimits, TorrentLimits},
     lpd::LPDHandle,
     peer_listener::{InboundConnection, InboundTorrentRegistry},
@@ -33,7 +34,7 @@ use crate::{
         stats::{TorrentFileStats, TrackerStats},
         stats_registry::StatsRegistry,
     },
-    webseed::{
+    web_seed::{
         MAX_CONCURRENT_WEBSEEDS_PER_TORRENT, WebSeedLayout, WebSeedWorker, extract_http_webseeds,
     },
 };
@@ -867,6 +868,7 @@ impl TorrentTask {
         let raw_info_bytes = Arc::new(torrent_info.other_infos.raw_info_bytes.clone());
         let webseed_layout = Arc::new(WebSeedLayout::from_torrent_info(&torrent_info));
         let webseed_urls = extract_http_webseeds(&torrent_info.url_list);
+        let http_seed_urls = extract_hoffman_http_seeds(&torrent_info.http_seeds);
 
         let mut trackers = Vec::new();
         let mut seen_trackers = HashSet::new();
@@ -1219,11 +1221,16 @@ impl TorrentTask {
             )
         };
 
-        // Start BEP 0019 HTTP/HTTPS WebSeed workers if url-list is present and torrent needs pieces
-        if !is_paused && !all_done && is_active_now && !webseed_urls.is_empty() {
+        // Start BEP 0019 (url-list) & BEP 0017 (httpseeds) HTTP seed workers if present and torrent needs pieces
+        if !is_paused
+            && !all_done
+            && is_active_now
+            && (!webseed_urls.is_empty() || !http_seed_urls.is_empty())
+        {
             Self::spawn_webseed_workers(
                 &mut webseed_set,
                 &webseed_urls,
+                &http_seed_urls,
                 &webseed_layout,
                 info_hash,
                 total_pieces,
@@ -2163,10 +2170,11 @@ impl TorrentTask {
                                         lpd.announce_swarm(info_hash).await;
                                     }
                                 }
-                                if has_download_slot && !all_done && !webseed_urls.is_empty() {
+                            if has_download_slot && !all_done && (!webseed_urls.is_empty() || !http_seed_urls.is_empty()) {
                                     Self::spawn_webseed_workers(
                                         &mut webseed_set,
                                         &webseed_urls,
+                                        &http_seed_urls,
                                         &webseed_layout,
                                         info_hash,
                                         total_pieces,
@@ -2466,11 +2474,12 @@ impl TorrentTask {
                                 }
                                 if has_download_slot
                                     && !all_done
-                                    && !webseed_urls.is_empty()
+                                    && (!webseed_urls.is_empty() || !http_seed_urls.is_empty())
                                 {
                                     Self::spawn_webseed_workers(
                                         &mut webseed_set,
                                         &webseed_urls,
+                                        &http_seed_urls,
                                         &webseed_layout,
                                         info_hash,
                                         total_pieces,
@@ -2670,10 +2679,11 @@ impl TorrentTask {
                         )
                     };
 
-                    if !webseed_urls.is_empty() {
+                    if !webseed_urls.is_empty() || !http_seed_urls.is_empty() {
                         Self::spawn_webseed_workers(
                             &mut webseed_set,
                             &webseed_urls,
+                            &http_seed_urls,
                             &webseed_layout,
                             info_hash,
                             total_pieces,
@@ -3383,7 +3393,9 @@ impl TorrentTask {
             }
             connected.remove(&ep);
             if peer_pool.len() < MAX_PEER_POOL_SIZE
-                && !peer_pool.iter().any(|p| p.ip_addr == ep.0 && p.port == ep.1)
+                && !peer_pool
+                    .iter()
+                    .any(|p| p.ip_addr == ep.0 && p.port == ep.1)
             {
                 peer_pool.push_back(Peer {
                     ip_addr: ep.0,
@@ -3440,7 +3452,9 @@ impl TorrentTask {
                 handle.abort();
                 connected.remove(&ep);
                 if peer_pool.len() < MAX_PEER_POOL_SIZE
-                    && !peer_pool.iter().any(|p| p.ip_addr == ep.0 && p.port == ep.1)
+                    && !peer_pool
+                        .iter()
+                        .any(|p| p.ip_addr == ep.0 && p.port == ep.1)
                 {
                     peer_pool.push_back(Peer {
                         ip_addr: ep.0,
@@ -3830,6 +3844,7 @@ impl TorrentTask {
     fn spawn_webseed_workers(
         webseed_set: &mut JoinSet<()>,
         webseed_urls: &[String],
+        http_seed_urls: &[String],
         webseed_layout: &Arc<WebSeedLayout>,
         info_hash: [u8; 20],
         total_pieces: usize,
@@ -3844,7 +3859,10 @@ impl TorrentTask {
         have_tx: broadcast::Sender<u32>,
         download_limiter: BandwidthLimits,
     ) {
-        if !webseed_set.is_empty() || webseed_urls.is_empty() || total_pieces == 0 {
+        if !webseed_set.is_empty()
+            || (webseed_urls.is_empty() && http_seed_urls.is_empty())
+            || total_pieces == 0
+        {
             return;
         }
 
@@ -3867,6 +3885,30 @@ impl TorrentTask {
                 have_tx: have_tx.clone(),
                 concurrency_sem: Arc::clone(&concurrency_sem),
                 download_limiter: download_limiter.clone(),
+            };
+            webseed_set.spawn(async move {
+                worker.start().await;
+            });
+        }
+
+        for (seed_index, base_url) in http_seed_urls.iter().enumerate() {
+            let worker = HoffmanSeedWorker {
+                seed_index,
+                base_url: base_url.clone(),
+                info_hash,
+                total_pieces,
+                piece_length,
+                total_torrent_size,
+                piece_hashes: Arc::clone(piece_hashes),
+                piece_allocator: Arc::clone(piece_allocator),
+                file_map: Arc::clone(file_map),
+                parts_file: parts_file.clone(),
+                torrent_state: Arc::clone(torrent_state),
+                stats_registry: Arc::clone(stats_registry),
+                have_tx: have_tx.clone(),
+                concurrency_sem: Arc::clone(&concurrency_sem),
+                download_limiter: download_limiter.clone(),
+                min_retry_override: None,
             };
             webseed_set.spawn(async move {
                 worker.start().await;

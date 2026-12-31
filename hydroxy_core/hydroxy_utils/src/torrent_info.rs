@@ -14,6 +14,7 @@ pub struct TorrentInfo {
     pub encoding: String,
     pub info: Info,
     pub url_list: Vec<String>,
+    pub http_seeds: Vec<String>,
     // Other Infos
     pub other_infos: OtherInfos,
 }
@@ -316,6 +317,34 @@ impl TorrentInfo {
             _ => {}
         }
 
+        // extracting httpseeds (BEP 0017: Hoffman-style HTTP seeding URL list)
+        let mut http_seeds: Vec<String> = Vec::new();
+        let mut push_clean_httpseed = |bytes: &[u8]| {
+            let trimmed = String::from_utf8_lossy(bytes).trim().to_string();
+            if !trimmed.is_empty() && !http_seeds.contains(&trimmed) {
+                http_seeds.push(trimmed);
+            }
+        };
+        match root_dictionary.get(&b"httpseeds"[..]) {
+            Some(BencodedValue::List(list)) => {
+                for item in list {
+                    match item {
+                        BencodedValue::String(bytes) => push_clean_httpseed(bytes),
+                        BencodedValue::List(tier) => {
+                            for nested in tier {
+                                if let BencodedValue::String(bytes) = nested {
+                                    push_clean_httpseed(bytes);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Some(BencodedValue::String(bytes)) => push_clean_httpseed(bytes),
+            _ => {}
+        }
+
         Ok(TorrentInfo {
             announce,
             announce_list,
@@ -333,6 +362,7 @@ impl TorrentInfo {
                 private,
             },
             url_list,
+            http_seeds,
             other_infos: OtherInfos {
                 info_hash,
                 total_pieces,
@@ -517,6 +547,30 @@ mod tests {
             vec![
                 "https://mirror1.example.com/pub/",
                 "http://mirror2.example.com/pub/"
+            ]
+        );
+    }
+
+    #[test]
+    fn test_bep0017_httpseeds_parsing_and_deduplication() {
+        let mut root = BTreeMap::new();
+        root.insert(b"info".to_vec(), sample_info_dict());
+        root.insert(
+            b"httpseeds".to_vec(),
+            BencodedValue::List(vec![
+                BencodedValue::String(b"  http://seed1.example.com/seed.php  ".to_vec()),
+                BencodedValue::String(b"".to_vec()),
+                BencodedValue::String(b"http://seed1.example.com/seed.php".to_vec()),
+                BencodedValue::String(b"https://seed2.example.com/bep17".to_vec()),
+            ]),
+        );
+        let parsed =
+            TorrentInfo::parse_torrent_file(encode(&BencodedValue::Dictionary(root))).unwrap();
+        assert_eq!(
+            parsed.http_seeds,
+            vec![
+                "http://seed1.example.com/seed.php",
+                "https://seed2.example.com/bep17"
             ]
         );
     }
