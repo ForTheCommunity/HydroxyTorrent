@@ -32,6 +32,7 @@ mod torrent_task;
 pub mod ut_metadata;
 pub mod web_seed;
 pub mod http_seed;
+pub mod super_seeding;
 
 use crate::control::TorrentControlRegistry;
 

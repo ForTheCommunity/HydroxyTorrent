@@ -27,6 +27,7 @@ use crate::{
     piece_allocator::{PieceAllocator, PieceStatus},
     piece_assembler::PieceAssembler,
     stats::{stats::PeerConnectionState, stats_registry::StatsRegistry},
+    super_seeding::{SuperSeeder, send_superseed_offers},
 };
 use hydroxy_utils::{parse_peer_id, torrent_info::OtherInfos};
 
@@ -67,6 +68,7 @@ struct PeerSessionGuard {
     writer_handle: Option<tokio::task::JoinHandle<()>>,
     piece_allocator: Arc<Mutex<PieceAllocator>>,
     active_piece: Arc<AtomicU32>,
+    super_seeder: Option<Arc<Mutex<SuperSeeder>>>,
 }
 
 impl Drop for PeerSessionGuard {
@@ -76,6 +78,18 @@ impl Drop for PeerSessionGuard {
         }
         self.stats_registry
             .peer_disconnected(&self.info_hash_sha1, self.ip_addr, self.port);
+
+        if let Some(ref ss) = self.super_seeder {
+            let key = (self.ip_addr, self.port);
+            if let Ok(mut guard) = ss.try_lock() {
+                guard.unregister_peer(key);
+            } else {
+                let ss_clone = Arc::clone(ss);
+                tokio::spawn(async move {
+                    ss_clone.lock().await.unregister_peer(key);
+                });
+            }
+        }
 
         let piece_idx = self.active_piece.swap(u32::MAX, Ordering::Relaxed);
         if piece_idx != u32::MAX {
@@ -153,6 +167,10 @@ pub struct PeerWorker {
     pub choked_rejected_count: u32,
     pub download_limiter: BandwidthLimits,
     pub upload_limiter: BandwidthLimits,
+    /// BEP 0016: Shared superseeding coordinator for this torrent.
+    pub super_seeder: Option<Arc<Mutex<SuperSeeder>>>,
+    /// BEP 0016: Whether this peer session is operating in superseeding mode.
+    pub super_seeding_active: bool,
 }
 
 impl PeerWorker {
@@ -297,7 +315,17 @@ impl PeerWorker {
             None
         };
 
-        let fast_list: Vec<u32> = if supports_fast {
+        let super_seeding_active = match &self.super_seeder {
+            Some(ss) => {
+                ss.lock().await.is_enabled()
+                    && self.total_pieces > 0
+                    && completed_count == self.total_pieces
+            }
+            None => false,
+        };
+        self.super_seeding_active = super_seeding_active;
+
+        let fast_list: Vec<u32> = if supports_fast && !super_seeding_active {
             fast_ext::generate_allowed_fast_set_for_ip(
                 self.ip_addr,
                 &self.info_hash,
@@ -309,8 +337,11 @@ impl PeerWorker {
         };
         self.am_allowed_fast = fast_list.iter().copied().collect();
         let is_upload_only = !has_incomplete;
-        let sent_have_all =
-            supports_fast && self.total_pieces > 0 && completed_count == self.total_pieces;
+        let sent_have_all = !super_seeding_active
+            && supports_fast
+            && self.total_pieces > 0
+            && completed_count == self.total_pieces;
+        let suppress_have_broadcast = sent_have_all || super_seeding_active;
         self.sent_upload_only = is_upload_only;
 
         tokio::time::timeout(Duration::from_secs(10), async {
@@ -326,8 +357,18 @@ impl PeerWorker {
                 .await?;
             }
 
-            // Send initial piece availability per BEP 0003 / BEP 0006 immediately after handshake
-            if supports_fast {
+            // Send initial piece availability per BEP 0003 / BEP 0006 / BEP 0016 immediately after handshake.
+            // Under BEP 0016 superseeding, masquerade as a peer with 0 pieces (`HaveNone` or zero bitfield)
+            // and never send `HaveAll` or full `Bitfield`.
+            if super_seeding_active {
+                if supports_fast {
+                    PeerMessage::HaveNone.write(&mut tcp_stream).await?;
+                } else if !our_bitfield.is_empty() {
+                    PeerMessage::Bitfield(vec![0u8; our_bitfield.len()])
+                        .write(&mut tcp_stream)
+                        .await?;
+                }
+            } else if supports_fast {
                 if sent_have_all {
                     PeerMessage::HaveAll.write(&mut tcp_stream).await?;
                 } else if completed_count == 0 {
@@ -413,8 +454,8 @@ impl PeerWorker {
                         }
                     }
                     Ok(completed_piece) = have_rx.recv() => {
-                        // BEP 0006: Never send Have messages after HaveAll has been sent
-                        if !sent_have_all {
+                        // BEP 0006 / BEP 0016: Never broadcast Have after HaveAll or while superseeding
+                        if !suppress_have_broadcast {
                             if tokio::time::timeout(
                                 Duration::from_secs(15),
                                 PeerMessage::Have(completed_piece).write(&mut write_half),
@@ -440,6 +481,14 @@ impl PeerWorker {
             }
         });
 
+        if super_seeding_active {
+            if let Some(ref ss) = self.super_seeder {
+                ss.lock()
+                    .await
+                    .register_peer((self.ip_addr, self.port), out_tx.clone());
+            }
+        }
+
         // RAII guard ensures writer_handle is aborted, peer_disconnected is recorded,
         // and any in-flight piece is released back to the allocator even if this task
         // is aborted (e.g. via JoinSet::shutdown on Pause/Recheck) or panics.
@@ -451,6 +500,11 @@ impl PeerWorker {
             writer_handle: Some(writer_handle),
             piece_allocator: Arc::clone(&self.piece_allocator),
             active_piece: Arc::clone(&self.active_piece_guard),
+            super_seeder: if super_seeding_active {
+                self.super_seeder.clone()
+            } else {
+                None
+            },
         };
 
         let result = self
@@ -661,6 +715,17 @@ impl PeerWorker {
             }
             PeerMessage::Interested => {
                 self.peer_state.peer_interested = true;
+                if self.super_seeding_active {
+                    if let Some(ref ss) = self.super_seeder {
+                        let offer = ss
+                            .lock()
+                            .await
+                            .ensure_initial_offer((self.ip_addr, self.port));
+                        if let Some(o) = offer {
+                            send_superseed_offers(vec![o]).await;
+                        }
+                    }
+                }
             }
             PeerMessage::NotInterested => {
                 self.peer_state.peer_interested = false;
@@ -738,6 +803,18 @@ impl PeerWorker {
                 if self.can_download() && self.current_piece.is_none() {
                     self.try_start_downloading(out_tx).await?;
                 }
+
+                // BEP 0016: Notify superseeder so any other peer waiting on redistribution
+                // of `index` gets unlocked and offered its next rarest piece.
+                if self.super_seeding_active {
+                    if let Some(ref ss) = self.super_seeder {
+                        let offers = ss
+                            .lock()
+                            .await
+                            .on_peer_have((self.ip_addr, self.port), index);
+                        send_superseed_offers(offers).await;
+                    }
+                }
             }
             PeerMessage::Bitfield(mut bitfield) => {
                 let expected_bytes = (self.total_pieces + 7) / 8;
@@ -805,6 +882,17 @@ impl PeerWorker {
 
                 if self.can_download() && self.current_piece.is_none() {
                     self.try_start_downloading(out_tx).await?;
+                }
+
+                // BEP 0016: Record peer's initial bitfield and advertise one rare piece it lacks.
+                if self.super_seeding_active {
+                    if let Some(ref ss) = self.super_seeder {
+                        let offers = ss
+                            .lock()
+                            .await
+                            .on_peer_bitfield((self.ip_addr, self.port), &self.peer_state.bitfield);
+                        send_superseed_offers(offers).await;
+                    }
                 }
             }
 
@@ -881,6 +969,17 @@ impl PeerWorker {
                     self.port,
                     0.0,
                 );
+
+                // BEP 0016: Peer has no pieces -> offer its initial rarest piece immediately.
+                if self.super_seeding_active {
+                    if let Some(ref ss) = self.super_seeder {
+                        let offers = ss
+                            .lock()
+                            .await
+                            .on_peer_bitfield((self.ip_addr, self.port), &self.peer_state.bitfield);
+                        send_superseed_offers(offers).await;
+                    }
+                }
             }
 
             PeerMessage::SuggestPiece(index) => {
@@ -1177,6 +1276,30 @@ impl PeerWorker {
                             .await;
                     }
                     return Ok(());
+                }
+
+                // BEP 0016: When superseeding, only serve pieces that were explicitly advertised
+                // via `Have` to this peer so peers cannot bypass superseed distribution control.
+                if self.super_seeding_active {
+                    let allowed = match &self.super_seeder {
+                        Some(ss) => ss
+                            .lock()
+                            .await
+                            .is_piece_offered_to((self.ip_addr, self.port), index),
+                        None => false,
+                    };
+                    if !allowed {
+                        if self.supports_fast {
+                            let _ = out_tx
+                                .send(PeerMessage::RejectRequest {
+                                    index,
+                                    begin,
+                                    length,
+                                })
+                                .await;
+                        }
+                        return Ok(());
+                    }
                 }
 
                 // BEP 0006: Serve requests if unchoked OR if the piece is in our Allowed Fast set for this peer
@@ -1625,6 +1748,7 @@ mod tests {
             total_uploaded: 0,
             paused: 0,
             sequential: 0,
+            super_seeding: 0,
             max_download_speed_kbps: 0,
             max_upload_speed_kbps: 0,
             max_peers: 0,
@@ -1690,6 +1814,8 @@ mod tests {
             choked_rejected_count: 0,
             download_limiter: BandwidthLimits::unlimited(),
             upload_limiter: BandwidthLimits::unlimited(),
+            super_seeder: None,
+            super_seeding_active: false,
         }
     }
 
@@ -2183,5 +2309,81 @@ mod tests {
             .await
             .unwrap();
         assert!(priv_rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn test_bep0016_superseeding_request_gating_and_offer_flow() {
+        let ss = Arc::new(Mutex::new(SuperSeeder::new(4, true)));
+        let ih_hex = "aa".repeat(20);
+
+        let mut worker_a = make_test_worker(true, 4);
+        worker_a.ip_addr = IpAddr::V4(Ipv4Addr::new(10, 1, 0, 1));
+        worker_a.port = 6881;
+        worker_a.super_seeder = Some(Arc::clone(&ss));
+        worker_a.super_seeding_active = true;
+        {
+            let mut alloc = worker_a.piece_allocator.lock().await;
+            for i in 0..4 {
+                alloc.mark_complete(i);
+            }
+        }
+
+        let mut worker_b = make_test_worker(true, 4);
+        worker_b.ip_addr = IpAddr::V4(Ipv4Addr::new(10, 1, 0, 2));
+        worker_b.port = 6882;
+        worker_b.super_seeder = Some(Arc::clone(&ss));
+        worker_b.super_seeding_active = true;
+        worker_b.piece_allocator = Arc::clone(&worker_a.piece_allocator);
+
+        let (tx_a, mut rx_a) = mpsc::channel(16);
+        let (tx_b, mut rx_b) = mpsc::channel(16);
+        {
+            let mut guard = ss.lock().await;
+            guard.register_peer((worker_a.ip_addr, worker_a.port), tx_a.clone());
+            guard.register_peer((worker_b.ip_addr, worker_b.port), tx_b.clone());
+        }
+
+        // Peer A sends HaveNone -> receives Have(0)
+        worker_a
+            .handle_message(PeerMessage::HaveNone, &tx_a, &ih_hex)
+            .await
+            .unwrap();
+        assert_eq!(rx_a.try_recv().unwrap(), PeerMessage::Have(0));
+
+        // Peer A tries to cheat by requesting unadvertised piece 3 -> MUST be rejected
+        worker_a
+            .handle_message(
+                PeerMessage::Request {
+                    index: 3,
+                    begin: 0,
+                    length: 16_384,
+                },
+                &tx_a,
+                &ih_hex,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            rx_a.try_recv().unwrap(),
+            PeerMessage::RejectRequest {
+                index: 3,
+                begin: 0,
+                length: 16_384,
+            }
+        );
+
+        // Peer B sends HaveNone -> receives Have(1)
+        worker_b
+            .handle_message(PeerMessage::HaveNone, &tx_b, &ih_hex)
+            .await
+            .unwrap();
+        assert_eq!(rx_b.try_recv().unwrap(), PeerMessage::Have(1));
+
+        // Peer B announces Have(0) -> confirms Peer A redistributed piece 0 -> Peer A receives Have(2)
+        worker_b
+            .handle_message(PeerMessage::Have(0), &tx_b, &ih_hex)
+            .await
+            .unwrap();
+        assert_eq!(rx_a.try_recv().unwrap(), PeerMessage::Have(2));
     }
 }

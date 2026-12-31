@@ -547,6 +547,13 @@ impl StatsRegistry {
         }
     }
 
+    /// Set BEP 0016 superseeding flag for torrent.
+    pub fn set_super_seeding(&self, info_hash: &str, super_seeding: bool) {
+        if let Some(mut torrent) = self.torrents.get_mut(info_hash) {
+            torrent.super_seeding = super_seeding;
+        }
+    }
+
     /// Set per-torrent bandwidth and peer connection limits.
     pub fn set_limits(
         &self,

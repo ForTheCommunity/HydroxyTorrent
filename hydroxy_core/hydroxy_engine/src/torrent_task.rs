@@ -34,6 +34,7 @@ use crate::{
         stats::{TorrentFileStats, TrackerStats},
         stats_registry::StatsRegistry,
     },
+    super_seeding::SuperSeeder,
     web_seed::{
         MAX_CONCURRENT_WEBSEEDS_PER_TORRENT, WebSeedLayout, WebSeedWorker, extract_http_webseeds,
     },
@@ -460,6 +461,7 @@ impl TorrentTask {
                             self.stats_registry.set_sequential(&info_hash_sha1, val);
                             persist_magnet_stub(&magnet_stub_path, spec.to_file_content()).await;
                         }
+                        TorrentCommand::SetSuperSeeding(_) => {}
                         TorrentCommand::SetFilePriorities(_) => {}
                         TorrentCommand::SetLimits { .. } => {}
                         TorrentCommand::Reannounce => {
@@ -749,6 +751,7 @@ impl TorrentTask {
                     total_uploaded: 0,
                     paused: 0,
                     sequential: 0,
+                    super_seeding: 0,
                     max_download_speed_kbps: 0,
                     max_upload_speed_kbps: 0,
                     max_peers: 0,
@@ -1064,6 +1067,11 @@ impl TorrentTask {
 
         let mut is_paused = hot_state.paused == 1;
         let is_sequential = hot_state.sequential == 1;
+        let is_super_seeding = hot_state.super_seeding == 1;
+        let super_seeder = Arc::new(Mutex::new(SuperSeeder::new(
+            total_pieces,
+            is_super_seeding,
+        )));
         {
             let mut alloc = piece_allocator.lock().await;
             alloc.sequential = is_sequential;
@@ -1078,6 +1086,8 @@ impl TorrentTask {
 
         self.stats_registry
             .set_sequential(&info_hash_sha1, is_sequential);
+        self.stats_registry
+            .set_super_seeding(&info_hash_sha1, is_super_seeding);
         self.stats_registry.set_limits(
             &info_hash_sha1,
             hot_state.max_download_speed_kbps,
@@ -1611,6 +1621,7 @@ impl TorrentTask {
                                         self.dht_handle.clone(),
                                         is_private,
                                         &torrent_limits,
+                                        &super_seeder,
                                     )
                                     .await
                                     {
@@ -1871,6 +1882,18 @@ impl TorrentTask {
                             let _ = TorrentState::save_state(state.clone()).await;
                         }
 
+                        TorrentCommand::SetSuperSeeding(val) => {
+                            info!(
+                                "BEP 0016: Setting super_seeding = {} for torrent {}",
+                                val, info_hash_sha1
+                            );
+                            super_seeder.lock().await.set_enabled(val);
+                            self.stats_registry.set_super_seeding(&info_hash_sha1, val);
+                            let mut state = torrent_state.lock().await;
+                            state.super_seeding = if val { 1 } else { 0 };
+                            let _ = TorrentState::save_state(state.clone()).await;
+                        }
+
                         TorrentCommand::SetLimits {
                             max_download_speed_kbps,
                             max_upload_speed_kbps,
@@ -1939,6 +1962,7 @@ impl TorrentTask {
                                         self.dht_handle.clone(),
                                         is_private,
                                         &torrent_limits,
+                                        &super_seeder,
                                     )
                                     .await
                                     {
@@ -2216,6 +2240,7 @@ impl TorrentTask {
                                         self.dht_handle.clone(),
                                         is_private,
                                         &torrent_limits,
+                                        &super_seeder,
                                     )
                                     .await
                                     {
@@ -2521,6 +2546,7 @@ impl TorrentTask {
                                         self.dht_handle.clone(),
                                         is_private,
                                         &torrent_limits,
+                                        &super_seeder,
                                     )
                                     .await
                                     {
@@ -2726,6 +2752,7 @@ impl TorrentTask {
                             self.dht_handle.clone(),
                             is_private,
                             &torrent_limits,
+                            &super_seeder,
                         )
                         .await
                         {
@@ -2825,6 +2852,7 @@ impl TorrentTask {
                             self.dht_handle.clone(),
                             is_private,
                             &torrent_limits,
+                            &super_seeder,
                         )
                         .await
                         {
@@ -2890,6 +2918,7 @@ impl TorrentTask {
                             self.dht_handle.clone(),
                             is_private,
                             &torrent_limits,
+                            &super_seeder,
                         )
                         .await;
                     }
@@ -2961,6 +2990,7 @@ impl TorrentTask {
                                 self.dht_handle.clone(),
                                 is_private,
                                 &torrent_limits,
+                                &super_seeder,
                             )
                             .await
                             {
@@ -3037,6 +3067,7 @@ impl TorrentTask {
                                         self.dht_handle.clone(),
                                         is_private,
                                         &torrent_limits,
+                                        &super_seeder,
                                     )
                                     .await
                                     {
@@ -3501,6 +3532,7 @@ impl TorrentTask {
         dht_handle: Option<DHTHandle>,
         is_private: bool,
         limits: &TorrentLimits,
+        super_seeder: &Arc<Mutex<SuperSeeder>>,
     ) -> bool {
         let peer_addr = Peer::normalize_ip(inbound.peer_ip);
         let key = (peer_addr, inbound.peer_port);
@@ -3544,6 +3576,7 @@ impl TorrentTask {
         let peer_failed_pieces_clone = Arc::clone(peer_failed_pieces);
         let download_limiter = limits.download_bandwidth();
         let upload_limiter = limits.upload_bandwidth();
+        let super_seeder_clone = Arc::clone(super_seeder);
 
         let abort_handle = worker_set.spawn(async move {
             let _peer_permit = peer_permit;
@@ -3605,6 +3638,8 @@ impl TorrentTask {
                 choked_rejected_count: 0,
                 download_limiter,
                 upload_limiter,
+                super_seeder: Some(super_seeder_clone),
+                super_seeding_active: false,
             };
 
             let result = worker.start_inbound(stream, remote_peer_id).await;
@@ -3652,6 +3687,7 @@ impl TorrentTask {
         dht_handle: Option<DHTHandle>,
         is_private: bool,
         limits: &TorrentLimits,
+        super_seeder: &Arc<Mutex<SuperSeeder>>,
     ) -> SpawnPeerOutcome {
         let peer_addr = Peer::normalize_ip(peer.ip_addr);
         let key = (peer_addr, peer.port);
@@ -3686,6 +3722,7 @@ impl TorrentTask {
         let peer_failed_pieces_clone = Arc::clone(peer_failed_pieces);
         let download_limiter = limits.download_bandwidth();
         let upload_limiter = limits.upload_bandwidth();
+        let super_seeder_clone = Arc::clone(super_seeder);
 
         let abort_handle = worker_set.spawn(async move {
             let _peer_permit = peer_permit;
@@ -3747,6 +3784,8 @@ impl TorrentTask {
                 choked_rejected_count: 0,
                 download_limiter,
                 upload_limiter,
+                super_seeder: Some(super_seeder_clone),
+                super_seeding_active: false,
             };
 
             let result = worker.start().await;

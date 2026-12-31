@@ -25,8 +25,8 @@ use crate::{
         get_minor_logs, get_storages, get_system_stats, get_torrent_detail, get_torrents,
         login_handler, logout_handler, pause_torrent, reannounce_torrent, recheck_torrent,
         remove_torrent, resume_torrent, set_file_priorities_handler, set_sequential_download,
-        set_torrent_limits_handler, shutdown_daemon, test_endpoint, unsubscribe_minor_logs,
-        upload_torrent_handler,
+        set_super_seeding, set_torrent_limits_handler, shutdown_daemon, test_endpoint,
+        unsubscribe_minor_logs, upload_torrent_handler,
     },
     stats::stats_registry::StatsRegistry,
 };
@@ -68,6 +68,10 @@ pub(crate) fn build_router(server_state: Arc<ServerState>, web_ui_path: Option<&
         .route(
             "/torrent/{info_hash}/sequential",
             post(set_sequential_download),
+        )
+        .route(
+            "/torrent/{info_hash}/super_seeding",
+            post(set_super_seeding),
         )
         .route(
             "/torrent/{info_hash}/limits",
@@ -227,8 +231,10 @@ mod tests {
             vec![],
             vec![],
         );
+        let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel(4);
+        state.torrent_controls.register(info_hash, cmd_tx);
 
-        let app = build_router(state, Some(&temp_dir));
+        let app = build_router(state.clone(), Some(&temp_dir));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
 
@@ -287,6 +293,25 @@ mod tests {
             serde_json::from_str(&detail_resp.text().await.unwrap()).unwrap();
         assert_eq!(detail_json["info_hash"], info_hash);
         assert_eq!(detail_json["name"], "SampleTorrent");
+
+        // 6. BEP 0016 route `/api/torrent/{info_hash}/super_seeding` toggles superseeding
+        let super_resp = client
+            .post(format!("{}/api/torrent/{}/super_seeding", base, info_hash))
+            .header("Authorization", format!("Bearer {}", token))
+            .header("Content-Type", "application/json")
+            .body(r#"{"super_seeding":true}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(super_resp.status(), reqwest::StatusCode::OK);
+        let super_json: serde_json::Value =
+            serde_json::from_str(&super_resp.text().await.unwrap()).unwrap();
+        assert_eq!(super_json["super_seeding"], true);
+        assert_eq!(
+            cmd_rx.try_recv().unwrap(),
+            crate::control::TorrentCommand::SetSuperSeeding(true)
+        );
+        assert!(state.stats.snapshot_torrent(info_hash).unwrap().super_seeding);
 
         server_task.abort();
         let _ = fs::remove_dir_all(&temp_dir).await;

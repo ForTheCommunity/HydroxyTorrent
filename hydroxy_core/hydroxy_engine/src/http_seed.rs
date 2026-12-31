@@ -751,6 +751,7 @@ mod tests {
             total_uploaded: 0,
             paused: 0,
             sequential: 1,
+            super_seeding: 0,
             max_download_speed_kbps: 0,
             max_upload_speed_kbps: 0,
             max_peers: 0,

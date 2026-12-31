@@ -81,6 +81,7 @@ Fast, keyboard-driven terminal interface for controlling a Hydroxy Daemon locall
 | **[BEP 0012](https://www.bittorrent.org/beps/bep_0012.html)** | Multitracker Metadata Extension |
 | **[BEP 0014](https://www.bittorrent.org/beps/bep_0014.html)** | Local Peer/Service Discovery (LPD / LSD) |
 | **[BEP 0015](https://www.bittorrent.org/beps/bep_0015.html)** | UDP Tracker Protocol |
+| **[BEP 0016](https://www.bittorrent.org/beps/bep_0016.html)** | Superseeding | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0017](https://www.bittorrent.org/beps/bep_0017.html)** | HTTP Seeding (Hoffman-style) | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0019](https://www.bittorrent.org/beps/bep_0019.html)** | WebSeed - HTTP/FTP Seeding (GetRight-style) |
 | **[BEP 0020](https://www.bittorrent.org/beps/bep_0020.html)** | Peer ID Conventions |
@@ -107,7 +108,6 @@ The following BEPs are planned or currently in research for future releases:
 | BEP | Title | Task Assigned To |
 |:---|:---|:---|
 | **MSE / PE** | Message Stream Encryption / Protocol Encryption | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
-| **[BEP 0016](https://www.bittorrent.org/beps/bep_0016.html)** | Superseeding | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0029](https://www.bittorrent.org/beps/bep_0029.html)** | Micro Transport Protocol (uTP) | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0044](https://www.bittorrent.org/beps/bep_0044.html)** | Storing Arbitrary Data in the DHT | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0045](https://www.bittorrent.org/beps/bep_0045.html)** | Multiple-address Operation for the BitTorrent DHT | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |

@@ -572,6 +572,37 @@ pub async fn set_sequential_download(
 }
 
 #[derive(Debug, serde::Deserialize)]
+pub struct SuperSeedingPayload {
+    pub super_seeding: bool,
+}
+
+pub async fn set_super_seeding(
+    Path(info_hash): Path<String>,
+    State(state): State<Arc<ServerState>>,
+    Json(payload): Json<SuperSeedingPayload>,
+) -> Result<impl IntoResponse, StatusCode> {
+    if state
+        .torrent_controls
+        .send_command(
+            &info_hash,
+            TorrentCommand::SetSuperSeeding(payload.super_seeding),
+        )
+        .await
+    {
+        state
+            .stats
+            .set_super_seeding(&info_hash, payload.super_seeding);
+        Ok(Json(serde_json::json!({
+            "status": "ok",
+            "message": format!("Torrent {} super_seeding set to {}", info_hash, payload.super_seeding),
+            "super_seeding": payload.super_seeding
+        })))
+    } else {
+        Err(StatusCode::NOT_FOUND)
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
 pub struct TorrentLimitsPayload {
     #[serde(default)]
     pub max_download_speed_kbps: u64,

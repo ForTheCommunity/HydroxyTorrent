@@ -30,6 +30,8 @@ pub struct TorrentState {
     pub total_uploaded: u64,
     pub paused: i64,
     pub sequential: i64,
+    /// BEP 0016: Superseeding (initial seeding) mode flag (`0` = off, `1` = on).
+    pub super_seeding: i64,
     pub max_download_speed_kbps: u64,
     pub max_upload_speed_kbps: u64,
     pub max_peers: usize,
@@ -63,6 +65,10 @@ impl From<TorrentState> for BencodedValue {
         map.insert(
             b"sequential".to_vec(),
             BencodedValue::Integer(state.sequential),
+        );
+        map.insert(
+            b"super_seeding".to_vec(),
+            BencodedValue::Integer(state.super_seeding),
         );
         map.insert(
             b"max_download_speed_kbps".to_vec(),
@@ -124,7 +130,7 @@ impl TorrentState {
             .map(|t| BencodedValue::String(t.as_bytes().to_vec()))
             .collect();
 
-        let entries: [(&[u8], BencodedValue); 13] = [
+        let entries: [(&[u8], BencodedValue); 14] = [
             (
                 b"info_hash_v1",
                 BencodedValue::String(self.info_hash_v1.as_bytes().to_vec()),
@@ -141,6 +147,7 @@ impl TorrentState {
             ),
             (b"paused", BencodedValue::Integer(self.paused)),
             (b"sequential", BencodedValue::Integer(self.sequential)),
+            (b"super_seeding", BencodedValue::Integer(self.super_seeding)),
             (
                 b"max_download_speed_kbps",
                 BencodedValue::Integer(self.max_download_speed_kbps as i64),
@@ -192,6 +199,7 @@ impl TorrentState {
                 total_uploaded: 0,
                 paused: 0,
                 sequential: 0,
+                super_seeding: 0,
                 max_download_speed_kbps: 0,
                 max_upload_speed_kbps: 0,
                 max_peers: 0,
@@ -298,6 +306,7 @@ impl TorrentState {
             .max(0) as u64;
         let paused = dictionary.get_int(b"paused").unwrap_or(0);
         let sequential = dictionary.get_int(b"sequential").unwrap_or(0);
+        let super_seeding = dictionary.get_int(b"super_seeding").unwrap_or(0);
         let max_download_speed_kbps = dictionary
             .get_int(b"max_download_speed_kbps")
             .unwrap_or(0)
@@ -353,6 +362,7 @@ impl TorrentState {
             total_uploaded,
             paused,
             sequential,
+            super_seeding,
             max_download_speed_kbps,
             max_upload_speed_kbps,
             max_peers,
@@ -391,6 +401,7 @@ mod tests {
             total_uploaded: 5242880,
             paused: 1,
             sequential: 1,
+            super_seeding: 1,
             max_download_speed_kbps: 512,
             max_upload_speed_kbps: 128,
             max_peers: 25,
@@ -417,6 +428,7 @@ mod tests {
         assert_eq!(decoded.version, CURRENT_STATE_VERSION);
         assert_eq!(decoded.paused, 1);
         assert_eq!(decoded.sequential, 1);
+        assert_eq!(decoded.super_seeding, 1);
         assert_eq!(decoded.pieces, original.pieces);
         assert_eq!(decoded.file_priority, original.file_priority);
         assert_eq!(decoded.trackers, original.trackers);

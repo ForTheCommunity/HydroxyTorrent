@@ -10,6 +10,7 @@ pub enum TorrentCommand {
     Recheck,
     Reannounce,
     SetSequential(bool),
+    SetSuperSeeding(bool),
     SetFilePriorities(Vec<(usize, u8)>),
     SetLimits {
         max_download_speed_kbps: u64,
