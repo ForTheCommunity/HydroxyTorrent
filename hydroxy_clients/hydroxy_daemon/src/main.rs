@@ -407,21 +407,34 @@ async fn run_daemon() {
                     .build()
                     .expect("Failed to initialize RPC Tokio runtime");
 
-                rpc_rt.block_on(async move {
-                    if remote_cfg.web_ui_enabled {
-                        web_ui::ensure_web_ui_installed().await;
-                    }
+                let rpc_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    rpc_rt.block_on(async move {
+                        if remote_cfg.web_ui_enabled {
+                            web_ui::ensure_web_ui_installed().await;
+                        }
 
-                    let addr = remote_cfg.listen_address;
-                    let port = remote_cfg.listen_port;
+                        let addr = remote_cfg.listen_address;
+                        let port = remote_cfg.listen_port;
 
-                    if let Err(e) =
-                        start_server(&addr, &port, remote_cfg, server_stats, server_controls).await
-                    {
-                        error!(target: "major", "RPC server error: {}", e);
-                        std::process::exit(1);
-                    }
-                });
+                        if let Err(e) =
+                            start_server(&addr, &port, remote_cfg, server_stats, server_controls)
+                                .await
+                        {
+                            error!(target: "major", "RPC server error: {}", e);
+                            std::process::exit(1);
+                        }
+                    });
+                }));
+
+                if let Err(payload) = rpc_result {
+                    let msg = payload
+                        .downcast_ref::<&str>()
+                        .copied()
+                        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                        .unwrap_or("unknown panic");
+                    error!(target: "major", "RPC server panicked: {}", msg);
+                    std::process::exit(1);
+                }
             })
         {
             error!(target: "major", "Failed to spawn RPC server thread: {}", e);
