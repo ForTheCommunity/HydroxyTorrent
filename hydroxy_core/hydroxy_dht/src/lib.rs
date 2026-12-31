@@ -13,7 +13,7 @@ pub use id::{
     generate_random_id, xor_distance,
 };
 pub use krpc::{KRPCMessage, QueryPayload, ResponsePayload, WantFlags};
-pub use node::{DEFAULT_BOOTSTRAP_ROUTERS, DHTConfig, DHTHandle, DHTNode};
+pub use node::{DEFAULT_BOOTSTRAP_ROUTERS, DHTConfig, DHTHandle, DHTNode, SampleInfoHashesResult};
 pub use routing::{BUCKET_SIZE, KBucket, RoutingTable};
-pub use storage::PeerStorage;
+pub use storage::{DEFAULT_BEP51_SAMPLE_INTERVAL, MAX_BEP51_SAMPLES, PeerStorage};
 pub use token::TokenManager;

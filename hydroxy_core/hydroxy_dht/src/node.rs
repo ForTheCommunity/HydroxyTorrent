@@ -105,6 +105,17 @@ pub struct DHTHandle {
     inner: Arc<DHTInner>,
 }
 
+/// BEP 0051: Parsed result of a `sample_infohashes` RPC query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SampleInfoHashesResult {
+    pub responder_id: NodeId,
+    pub interval: u64,
+    pub total_stored: u64,
+    pub samples: Vec<NodeId>,
+    pub nodes: Vec<NodeInfo>,
+    pub nodes6: Vec<NodeInfo>,
+}
+
 impl DHTNode {
     pub async fn start(config: DHTConfig) -> Result<(Self, DHTHandle), DHTError> {
         let local_id = config.local_id.unwrap_or_else(generate_random_id);
@@ -476,6 +487,7 @@ impl DHTHandle {
                     ResponsePayload::FindNode { id, .. } => *id,
                     ResponsePayload::GetPeers { id, .. } => *id,
                     ResponsePayload::AnnouncePeer { id } => *id,
+                    ResponsePayload::SampleInfoHashes { id, .. } => *id,
                 };
                 self.inner.record_node_success(&node_id, target).await;
                 Ok(response)
@@ -826,6 +838,127 @@ impl DHTHandle {
         self.announce_peer_streaming(info_hash, port, implied_port, dummy_tx)
             .await
     }
+
+    /// BEP 0051: Send a `sample_infohashes` query with explicit `want` flags.
+    pub async fn sample_infohashes_ext(
+        &self,
+        target_addr: SocketAddr,
+        target_id: NodeId,
+        want: WantFlags,
+    ) -> Result<SampleInfoHashesResult, DHTError> {
+        let query = QueryPayload::SampleInfoHashes {
+            id: self.inner.current_local_id(),
+            target: target_id,
+            want,
+        };
+        let resp = self.send_query(target_addr, query).await?;
+        match resp {
+            ResponsePayload::SampleInfoHashes {
+                id,
+                interval,
+                nodes,
+                nodes6,
+                num,
+                samples,
+            } => Ok(SampleInfoHashesResult {
+                responder_id: id,
+                interval,
+                total_stored: num,
+                samples,
+                nodes,
+                nodes6,
+            }),
+            _ => Err(DHTError::Protocol(
+                "Unexpected response to sample_infohashes".into(),
+            )),
+        }
+    }
+
+    /// BEP 0051: Send a `sample_infohashes` query using our default dual-stack `want` flags.
+    pub async fn sample_infohashes(
+        &self,
+        target_addr: SocketAddr,
+        target_id: NodeId,
+    ) -> Result<SampleInfoHashesResult, DHTError> {
+        let want = self.inner.default_want_flags();
+        self.sample_infohashes_ext(target_addr, target_id, want)
+            .await
+    }
+
+    /// BEP 0051: Performs a bounded infohash-indexing crawl across known routing-table nodes,
+    /// querying each unique node at most once and returning deduplicated discovered infohashes.
+    pub async fn discover_infohashes(
+        &self,
+        seed_target: NodeId,
+        max_queries: usize,
+    ) -> Vec<NodeId> {
+        if max_queries == 0 {
+            return Vec::new();
+        }
+        let mut candidates = self
+            .inner
+            .routing_table_v4
+            .read()
+            .await
+            .closest_nodes(&seed_target, 16);
+        candidates.extend(
+            self.inner
+                .routing_table_v6
+                .read()
+                .await
+                .closest_nodes(&seed_target, 16),
+        );
+
+        let mut queried: HashSet<SocketAddr> = HashSet::new();
+        let mut discovered: HashSet<NodeId> = HashSet::new();
+        let mut queries_sent = 0usize;
+
+        while queries_sent < max_queries {
+            let next_batch: Vec<NodeInfo> = candidates
+                .iter()
+                .filter(|n| !queried.contains(&n.addr))
+                .take(LOOKUP_ALPHA.min(max_queries - queries_sent))
+                .copied()
+                .collect();
+            if next_batch.is_empty() {
+                break;
+            }
+
+            let mut tasks = Vec::with_capacity(next_batch.len());
+            for node in next_batch {
+                queried.insert(node.addr);
+                queries_sent += 1;
+                let h = self.clone();
+                tasks.push(async move { h.sample_infohashes(node.addr, seed_target).await });
+            }
+
+            let results = futures_util_join_all(tasks).await;
+            for res in results {
+                if let Ok(sample_res) = res {
+                    for ih in sample_res.samples {
+                        discovered.insert(ih);
+                    }
+                    for n in sample_res
+                        .nodes
+                        .into_iter()
+                        .chain(sample_res.nodes6.into_iter())
+                    {
+                        if n.id == self.inner.current_local_id() {
+                            continue;
+                        }
+                        self.inner.inject_discovered_node(n).await;
+                        if !queried.contains(&n.addr)
+                            && !candidates.iter().any(|c| c.addr == n.addr)
+                        {
+                            candidates.push(n);
+                        }
+                    }
+                }
+            }
+        }
+
+        discovered.into_iter().collect()
+    }
 }
 
 impl DHTInner {
@@ -983,6 +1116,7 @@ impl DHTInner {
             QueryPayload::FindNode { id, .. } => *id,
             QueryPayload::GetPeers { id, .. } => *id,
             QueryPayload::AnnouncePeer { id, .. } => *id,
+            QueryPayload::SampleInfoHashes { id, .. } => *id,
         };
 
         // BEP 0043: Never insert read-only (`ro: 1`) peers into our routing table.
@@ -1105,6 +1239,37 @@ impl DHTInner {
                         response: ResponsePayload::AnnouncePeer { id: local_id },
                         requester_ip: Some(from),
                     }
+                }
+            }
+
+            QueryPayload::SampleInfoHashes { target, want, .. } => {
+                let (want_n4, want_n6) = want.effective_for_source(&from);
+                let nodes = if want_n4 {
+                    self.routing_table_v4.read().await.closest_nodes(&target, 8)
+                } else {
+                    Vec::new()
+                };
+                let nodes6 = if want_n6 {
+                    self.routing_table_v6.read().await.closest_nodes(&target, 8)
+                } else {
+                    Vec::new()
+                };
+                let (samples, num, interval) = {
+                    let mut storage = self.peer_storage.write().await;
+                    storage.sample_info_hashes()
+                };
+
+                KRPCMessage::Response {
+                    transaction_id: tx_id,
+                    response: ResponsePayload::SampleInfoHashes {
+                        id: local_id,
+                        interval,
+                        nodes,
+                        nodes6,
+                        num,
+                        samples,
+                    },
+                    requester_ip: Some(from),
                 }
             }
         };
@@ -1254,6 +1419,53 @@ mod tests {
             peer,
             SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 51413, 0, 0))
         );
+
+        node1.shutdown();
+        node2.shutdown();
+    }
+
+    #[tokio::test]
+    async fn test_bep0051_sample_infohashes_and_discover_over_udp() {
+        let config1 = DHTConfig {
+            bind_addr: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            enable_ipv6: false,
+            bootstrap_routers: vec![],
+            ..Default::default()
+        };
+        let (node1, handle1) = DHTNode::start(config1).await.unwrap();
+
+        let config2 = DHTConfig {
+            bind_addr: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            enable_ipv6: false,
+            bootstrap_routers: vec![],
+            ..Default::default()
+        };
+        let (node2, handle2) = DHTNode::start(config2).await.unwrap();
+
+        let addr1 = handle1.local_addr().unwrap();
+        handle2.ping(addr1).await.unwrap();
+
+        let ih1 = [0x11u8; 20];
+        let ih2 = [0x22u8; 20];
+        let ih3 = [0x33u8; 20];
+        assert!(handle2.announce_peer(ih1, 6881, false).await >= 1);
+        assert!(handle2.announce_peer(ih2, 6882, false).await >= 1);
+        assert!(handle2.announce_peer(ih3, 6883, false).await >= 1);
+
+        let res = handle2
+            .sample_infohashes(addr1, [0x55u8; 20])
+            .await
+            .expect("sample_infohashes RPC should succeed");
+        assert_eq!(res.responder_id, handle1.local_id());
+        assert_eq!(res.total_stored, 3);
+        assert_eq!(res.interval, 21_600);
+        assert_eq!(res.samples.len(), 3);
+        assert!(res.samples.contains(&ih1));
+        assert!(res.samples.contains(&ih2));
+        assert!(res.samples.contains(&ih3));
+
+        let crawled = handle2.discover_infohashes([0x55u8; 20], 4).await;
+        assert_eq!(crawled.len(), 3);
 
         node1.shutdown();
         node2.shutdown();

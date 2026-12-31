@@ -106,6 +106,12 @@ pub enum QueryPayload {
         token: Vec<u8>,
         implied_port: bool,
     },
+    /// BEP 0051: DHT Infohash Indexing (`sample_infohashes` query).
+    SampleInfoHashes {
+        id: NodeId,
+        target: NodeId,
+        want: WantFlags,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +133,15 @@ pub enum ResponsePayload {
     },
     AnnouncePeer {
         id: NodeId,
+    },
+    /// BEP 0051: DHT Infohash Indexing (`sample_infohashes` response).
+    SampleInfoHashes {
+        id: NodeId,
+        interval: u64,
+        nodes: Vec<NodeInfo>,
+        nodes6: Vec<NodeInfo>,
+        num: u64,
+        samples: Vec<NodeId>,
     },
 }
 
@@ -208,6 +223,18 @@ impl KRPCMessage {
                             args.insert(b"implied_port".to_vec(), BencodedValue::Integer(1));
                         }
                     }
+
+                    QueryPayload::SampleInfoHashes { id, target, want } => {
+                        map.insert(
+                            b"q".to_vec(),
+                            BencodedValue::String(b"sample_infohashes".to_vec()),
+                        );
+                        args.insert(b"id".to_vec(), BencodedValue::String(id.to_vec()));
+                        args.insert(b"target".to_vec(), BencodedValue::String(target.to_vec()));
+                        if let Some(w) = want.to_bencoded() {
+                            args.insert(b"want".to_vec(), w);
+                        }
+                    }
                 }
 
                 map.insert(b"a".to_vec(), BencodedValue::Dictionary(args));
@@ -277,6 +304,38 @@ impl KRPCMessage {
                     }
                     ResponsePayload::AnnouncePeer { id } => {
                         res.insert(b"id".to_vec(), BencodedValue::String(id.to_vec()));
+                    }
+                    ResponsePayload::SampleInfoHashes {
+                        id,
+                        interval,
+                        nodes,
+                        nodes6,
+                        num,
+                        samples,
+                    } => {
+                        res.insert(b"id".to_vec(), BencodedValue::String(id.to_vec()));
+                        res.insert(
+                            b"interval".to_vec(),
+                            BencodedValue::Integer(*interval as i64),
+                        );
+                        if !nodes.is_empty() || nodes6.is_empty() {
+                            res.insert(
+                                b"nodes".to_vec(),
+                                BencodedValue::String(compact_nodes_encode(nodes)),
+                            );
+                        }
+                        if !nodes6.is_empty() {
+                            res.insert(
+                                b"nodes6".to_vec(),
+                                BencodedValue::String(compact_nodes6_encode(nodes6)),
+                            );
+                        }
+                        res.insert(b"num".to_vec(), BencodedValue::Integer(*num as i64));
+                        let mut sample_bytes = Vec::with_capacity(samples.len() * 20);
+                        for h in samples {
+                            sample_bytes.extend_from_slice(h);
+                        }
+                        res.insert(b"samples".to_vec(), BencodedValue::String(sample_bytes));
                     }
                 }
                 map.insert(b"r".to_vec(), BencodedValue::Dictionary(res));
@@ -405,6 +464,15 @@ impl KRPCMessage {
                             implied_port,
                         }
                     }
+
+                    b"sample_infohashes" => {
+                        let target = get_node_id(args, b"target").ok_or_else(|| {
+                            DHTError::Protocol("Missing 'target' in sample_infohashes".into())
+                        })?;
+                        let want = WantFlags::from_args(args);
+                        QueryPayload::SampleInfoHashes { id, target, want }
+                    }
+
                     other => {
                         return Err(DHTError::Protocol(format!(
                             "Unknown query method: {:?}",
@@ -413,10 +481,8 @@ impl KRPCMessage {
                     }
                 };
 
-                let read_only = matches!(
-                    dict.get(b"ro".as_slice()),
-                    Some(BencodedValue::Integer(1))
-                );
+                let read_only =
+                    matches!(dict.get(b"ro".as_slice()), Some(BencodedValue::Integer(1)));
 
                 Ok(KRPCMessage::Query {
                     transaction_id,
@@ -482,7 +548,56 @@ impl KRPCMessage {
                     })
                     .unwrap_or_default();
 
-                let response = if let Some(token) = token {
+                let has_samples_key = res.contains_key(b"samples".as_slice())
+                    || (res.contains_key(b"interval".as_slice())
+                        && res.contains_key(b"num".as_slice()));
+
+                let response = if has_samples_key {
+                    let interval = res
+                        .get(b"interval".as_slice())
+                        .and_then(|v| match v {
+                            BencodedValue::Integer(i) => Some((*i).clamp(0, 21_600) as u64),
+                            _ => None,
+                        })
+                        .unwrap_or(0);
+                    let num = res
+                        .get(b"num".as_slice())
+                        .and_then(|v| match v {
+                            BencodedValue::Integer(i) => Some((*i).max(0) as u64),
+                            _ => None,
+                        })
+                        .unwrap_or(0);
+                    let samples_raw = res
+                        .get(b"samples".as_slice())
+                        .and_then(|v| match v {
+                            BencodedValue::String(s) => Some(s.as_slice()),
+                            _ => None,
+                        })
+                        .unwrap_or(&[]);
+                    if samples_raw.len() % 20 != 0 {
+                        return Err(DHTError::Protocol(format!(
+                            "Invalid BEP 0051 samples length {} (must be a multiple of 20)",
+                            samples_raw.len()
+                        )));
+                    }
+                    let samples: Vec<NodeId> = samples_raw
+                        .chunks_exact(20)
+                        .map(|c| {
+                            let mut h = [0u8; 20];
+                            h.copy_from_slice(c);
+                            h
+                        })
+                        .collect();
+
+                    ResponsePayload::SampleInfoHashes {
+                        id,
+                        interval,
+                        nodes,
+                        nodes6,
+                        num,
+                        samples,
+                    }
+                } else if let Some(token) = token {
                     ResponsePayload::GetPeers {
                         id,
                         token,
@@ -695,5 +810,54 @@ mod tests {
         };
         let encoded_err = err.to_bytes();
         assert_eq!(KRPCMessage::from_bytes(&encoded_err).unwrap(), err);
+    }
+
+    #[test]
+    fn test_bep0051_sample_infohashes_query_and_response_roundtrip() {
+        let query = KRPCMessage::Query {
+            transaction_id: b"si".to_vec(),
+            query: QueryPayload::SampleInfoHashes {
+                id: [1u8; 20],
+                target: [0xAB; 20],
+                want: WantFlags::BOTH,
+            },
+            read_only: false,
+        };
+        let encoded_q = query.to_bytes();
+        assert_eq!(KRPCMessage::from_bytes(&encoded_q).unwrap(), query);
+
+        let v6_ip: Ipv6Addr = "2001:db8::99".parse().unwrap();
+        let resp = KRPCMessage::Response {
+            transaction_id: b"si".to_vec(),
+            response: ResponsePayload::SampleInfoHashes {
+                id: [2u8; 20],
+                interval: 21_600,
+                nodes: vec![NodeInfo::new_v4(
+                    [3u8; 20],
+                    SocketAddrV4::new(Ipv4Addr::new(198, 51, 100, 1), 6881),
+                )],
+                nodes6: vec![NodeInfo::new_v6(
+                    [4u8; 20],
+                    SocketAddrV6::new(v6_ip, 6881, 0, 0),
+                )],
+                num: 42,
+                samples: vec![[0x11; 20], [0x22; 20]],
+            },
+            requester_ip: None,
+        };
+        let encoded_r = resp.to_bytes();
+        assert_eq!(KRPCMessage::from_bytes(&encoded_r).unwrap(), resp);
+
+        // Malformed samples length (not divisible by 20) must be rejected
+        let mut bad_r = BTreeMap::new();
+        bad_r.insert(b"id".to_vec(), BencodedValue::String(vec![2u8; 20]));
+        bad_r.insert(b"interval".to_vec(), BencodedValue::Integer(100));
+        bad_r.insert(b"num".to_vec(), BencodedValue::Integer(1));
+        bad_r.insert(b"samples".to_vec(), BencodedValue::String(vec![0u8; 19]));
+        let mut bad_root = BTreeMap::new();
+        bad_root.insert(b"t".to_vec(), BencodedValue::String(b"si".to_vec()));
+        bad_root.insert(b"y".to_vec(), BencodedValue::String(b"r".to_vec()));
+        bad_root.insert(b"r".to_vec(), BencodedValue::Dictionary(bad_r));
+        assert!(KRPCMessage::from_bytes(&encode(&BencodedValue::Dictionary(bad_root))).is_err());
     }
 }
