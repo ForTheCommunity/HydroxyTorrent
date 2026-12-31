@@ -27,6 +27,8 @@ class TorrentDataTable extends StatelessWidget {
   final void Function(List<TorrentStructure> torrents)? onRecheckTorrents;
   final void Function(List<TorrentStructure> torrents, bool enable)?
   onToggleSequentialTorrents;
+  final void Function(List<TorrentStructure> torrents, bool enable)?
+  onToggleSuperSeedingTorrents;
   final void Function(List<TorrentStructure> torrents)? onSetLimitsTorrents;
   final void Function(List<TorrentStructure> torrents)? onRemoveTorrents;
 
@@ -50,6 +52,7 @@ class TorrentDataTable extends StatelessWidget {
     this.onReannounceTorrents,
     this.onRecheckTorrents,
     this.onToggleSequentialTorrents,
+    this.onToggleSuperSeedingTorrents,
     this.onSetLimitsTorrents,
     this.onRemoveTorrents,
   });
@@ -207,6 +210,46 @@ class TorrentDataTable extends StatelessWidget {
             ),
           ),
           PopupMenuItem<String>(
+            value: 'super_enable',
+            child: Row(
+              children: [
+                Icon(
+                  Icons.check_box_outlined,
+                  color: colors.accentGreenColor,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Enable Superseeding ($count)',
+                  style: TextStyle(
+                    color: colors.tablePrimaryTextColor,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuItem<String>(
+            value: 'super_disable',
+            child: Row(
+              children: [
+                Icon(
+                  Icons.check_box_outline_blank,
+                  color: colors.tableSecondaryTextColor,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Disable Superseeding ($count)',
+                  style: TextStyle(
+                    color: colors.tablePrimaryTextColor,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuItem<String>(
             value: 'limits',
             child: Row(
               children: [
@@ -354,6 +397,30 @@ class TorrentDataTable extends StatelessWidget {
             ),
           ),
           PopupMenuItem<String>(
+            value: 'super_seeding',
+            child: Row(
+              children: [
+                Icon(
+                  singleTorrent.superSeeding
+                      ? Icons.check_box_outlined
+                      : Icons.check_box_outline_blank,
+                  color: singleTorrent.superSeeding
+                      ? colors.accentGreenColor
+                      : colors.tableSecondaryTextColor,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Superseeding',
+                  style: TextStyle(
+                    color: colors.tablePrimaryTextColor,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuItem<String>(
             value: 'limits',
             child: Row(
               children: [
@@ -418,6 +485,18 @@ class TorrentDataTable extends StatelessWidget {
           onToggleSequentialTorrents?.call(
             targetTorrents,
             !singleTorrent.sequential,
+          );
+          break;
+        case 'super_enable':
+          onToggleSuperSeedingTorrents?.call(targetTorrents, true);
+          break;
+        case 'super_disable':
+          onToggleSuperSeedingTorrents?.call(targetTorrents, false);
+          break;
+        case 'super_seeding':
+          onToggleSuperSeedingTorrents?.call(
+            targetTorrents,
+            !singleTorrent.superSeeding,
           );
           break;
         case 'limits':
@@ -713,6 +792,38 @@ class TorrentDataTable extends StatelessWidget {
                   'SEQ',
                   style: TextStyle(
                     color: colors.accentBlueColor,
+                    fontSize: 9,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+            if (torrent.superSeeding) ...[
+              Container(
+                margin: const EdgeInsets.only(right: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  color: Color.fromRGBO(
+                    colors.accentGreenColor.red,
+                    colors.accentGreenColor.green,
+                    colors.accentGreenColor.blue,
+                    0.18,
+                  ),
+                  borderRadius: BorderRadius.circular(3),
+                  border: Border.all(
+                    color: Color.fromRGBO(
+                      colors.accentGreenColor.red,
+                      colors.accentGreenColor.green,
+                      colors.accentGreenColor.blue,
+                      0.5,
+                    ),
+                    width: 0.5,
+                  ),
+                ),
+                child: Text(
+                  'SEED +',
+                  style: TextStyle(
+                    color: colors.accentGreenColor,
                     fontSize: 9,
                     fontWeight: FontWeight.bold,
                   ),

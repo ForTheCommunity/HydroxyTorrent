@@ -1183,6 +1183,24 @@ impl App {
                     }
                 }
             }
+            KeyCode::Char('u') => {
+                if let Some(t) = self.selected_torrent() {
+                    let next_super = !t.super_seeding;
+                    if self
+                        .api
+                        .set_super_seeding(&t.info_hash, next_super)
+                        .await
+                        .is_ok()
+                    {
+                        self.set_toast(format!(
+                            "Superseeding {} for {}",
+                            if next_super { "enabled" } else { "disabled" },
+                            t.name
+                        ));
+                        self.refresh_all().await;
+                    }
+                }
+            }
             KeyCode::Delete | KeyCode::Char('x') => {
                 if self.focus == FocusPane::Sidebar {
                     if self.try_open_delete_category_modal() {

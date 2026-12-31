@@ -375,6 +375,14 @@ class TorrentGeneralTab extends StatelessWidget {
                       : 'Disabled (Rarest-First)',
                 ),
               ),
+              Expanded(
+                child: _DetailRow(
+                  label: 'Superseeding:',
+                  value: torrent.superSeeding
+                      ? 'Enabled (Initial Seeding)'
+                      : 'Disabled',
+                ),
+              ),
             ],
           ),
           Row(

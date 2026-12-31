@@ -123,6 +123,38 @@ class MobileTorrentCard extends StatelessWidget {
     }
   }
 
+  Future<void> _toggleSuperSeeding(BuildContext context) async {
+    final backend = context.read<HydroxyBackend>();
+    final colors = context.appColors;
+    final enable = !torrent.superSeeding;
+    await backend.setSuperSeeding(
+      infoHash: torrent.infoHash,
+      superSeeding: enable,
+    );
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Superseeding for "${torrent.name}" ${enable ? "Enabled" : "Disabled"}',
+            style: TextStyle(
+              color: colors.snackBarTextColor,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          duration: const Duration(seconds: 2),
+          backgroundColor: colors.snackBarBackgroundColor,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(color: colors.popupMenuBorderColor),
+          ),
+        ),
+      );
+      context.read<TorrentsBloc>().add(const TorrentsEvent.fetch());
+    }
+  }
+
   Future<void> _editLimits(BuildContext context) async {
     final result = await TorrentLimitsDialog.showForTorrent(context, torrent);
     if (result == null || !context.mounted) return;
@@ -491,6 +523,42 @@ class MobileTorrentCard extends StatelessWidget {
                     ),
                   ],
 
+                  if (torrent.superSeeding) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Color.fromRGBO(
+                          colors.accentGreenColor.red,
+                          colors.accentGreenColor.green,
+                          colors.accentGreenColor.blue,
+                          0.15,
+                        ),
+                        borderRadius: BorderRadius.circular(3),
+                        border: Border.all(
+                          color: Color.fromRGBO(
+                            colors.accentGreenColor.red,
+                            colors.accentGreenColor.green,
+                            colors.accentGreenColor.blue,
+                            0.4,
+                          ),
+                          width: 0.6,
+                        ),
+                      ),
+                      child: Text(
+                        'SEED +',
+                        style: TextStyle(
+                          color: colors.accentGreenColor,
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+
                   const Spacer(),
 
                   // Quick Action: Play / Pause
@@ -534,6 +602,9 @@ class MobileTorrentCard extends StatelessWidget {
                           break;
                         case 'sequential':
                           _toggleSequential(context);
+                          break;
+                        case 'super_seeding':
+                          _toggleSuperSeeding(context);
                           break;
                         case 'limits':
                           _editLimits(context);
@@ -586,6 +657,30 @@ class MobileTorrentCard extends StatelessWidget {
                               torrent.sequential
                                   ? 'Disable Sequential'
                                   : 'Enable Sequential',
+                              style: TextStyle(
+                                color: colors.tablePrimaryTextColor,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'super_seeding',
+                        child: Row(
+                          children: [
+                            Icon(
+                              torrent.superSeeding
+                                  ? Icons.check_box_outlined
+                                  : Icons.check_box_outline_blank,
+                              size: 16,
+                              color: colors.accentGreenColor,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              torrent.superSeeding
+                                  ? 'Disable Superseeding'
+                                  : 'Enable Superseeding',
                               style: TextStyle(
                                 color: colors.tablePrimaryTextColor,
                                 fontSize: 13,

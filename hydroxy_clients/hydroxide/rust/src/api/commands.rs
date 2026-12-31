@@ -92,6 +92,24 @@ pub fn set_sequential_cmd(info_hash: String, sequential: bool) -> bool {
     })
 }
 
+pub fn set_super_seeding_cmd(info_hash: String, super_seeding: bool) -> bool {
+    let Some(state) = get_engine_state() else {
+        return false;
+    };
+    state.runtime.block_on(async {
+        if state
+            .controls
+            .send_command(&info_hash, TorrentCommand::SetSuperSeeding(super_seeding))
+            .await
+        {
+            state.stats.set_super_seeding(&info_hash, super_seeding);
+            true
+        } else {
+            false
+        }
+    })
+}
+
 pub fn set_torrent_limits_cmd(
     info_hash: String,
     max_download_speed_kbps: u64,

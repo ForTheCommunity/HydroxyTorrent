@@ -531,6 +531,47 @@ class _TorrentDashboardScreenState extends State<TorrentDashboardScreen> {
     }
   }
 
+  Future<void> _toggleSuperSeedingTorrents(
+    List<TorrentStructure> torrents,
+    bool enable,
+  ) async {
+    if (torrents.isEmpty) return;
+    final backend = context.read<HydroxyBackend>();
+    final colors = context.appColors;
+    await Future.wait(
+      torrents.map(
+        (t) => backend.setSuperSeeding(
+          infoHash: t.infoHash,
+          superSeeding: enable,
+        ),
+      ),
+    );
+    if (mounted) {
+      setState(() {
+        _selectedInfoHashes.clear();
+        _primarySelectedIH = null;
+        _anchorInfoHash = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            torrents.length == 1
+                ? 'Superseeding for "${torrents.first.name}" ${enable ? "Enabled" : "Disabled"}'
+                : 'Superseeding for ${torrents.length} torrents ${enable ? "Enabled" : "Disabled"}',
+            style: TextStyle(
+              color: colors.snackBarTextColor,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          duration: const Duration(seconds: 2),
+          backgroundColor: colors.snackBarBackgroundColor,
+        ),
+      );
+      context.read<TorrentsBloc>().add(const TorrentsEvent.fetch());
+    }
+  }
+
   Future<void> _removeTorrents(List<TorrentStructure> torrents) async {
     if (torrents.isEmpty) return;
     final colors = context.appColors;
@@ -743,6 +784,91 @@ class _TorrentDashboardScreenState extends State<TorrentDashboardScreen> {
                   const SizedBox(width: 5),
                   Text(
                     'Sequential',
+                    style: TextStyle(
+                      color: colors.tablePrimaryTextColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(
+                    Icons.arrow_drop_down,
+                    size: 14,
+                    color: colors.tableSecondaryTextColor,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          PopupMenuButton<bool>(
+            tooltip: 'Superseeding options',
+            color: colors.popupMenuBackgroundColor,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+              side: BorderSide(color: colors.popupMenuBorderColor),
+            ),
+            onSelected: (enable) =>
+                _toggleSuperSeedingTorrents(selectedTorrents, enable),
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: true,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.check_box_outlined,
+                      color: colors.accentGreenColor,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Enable Superseeding',
+                      style: TextStyle(
+                        color: colors.tablePrimaryTextColor,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: false,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.check_box_outline_blank,
+                      color: colors.tableSecondaryTextColor,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Disable Superseeding',
+                      style: TextStyle(
+                        color: colors.tablePrimaryTextColor,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: colors.tableDividerColor),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.cloud_upload_outlined,
+                    size: 16,
+                    color: colors.accentGreenColor,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Superseeding',
                     style: TextStyle(
                       color: colors.tablePrimaryTextColor,
                       fontSize: 12,
@@ -1073,6 +1199,7 @@ class _TorrentDashboardScreenState extends State<TorrentDashboardScreen> {
                 onReannounceTorrents: _reannounceTorrents,
                 onRecheckTorrents: _recheckTorrents,
                 onToggleSequentialTorrents: _toggleSequentialTorrents,
+                onToggleSuperSeedingTorrents: _toggleSuperSeedingTorrents,
                 onSetLimitsTorrents: _setLimitsTorrents,
                 onRemoveTorrents: _removeTorrents,
               );

@@ -293,6 +293,7 @@ mod tests {
             serde_json::from_str(&detail_resp.text().await.unwrap()).unwrap();
         assert_eq!(detail_json["info_hash"], info_hash);
         assert_eq!(detail_json["name"], "SampleTorrent");
+        assert_eq!(detail_json["super_seeding"], false);
 
         // 6. BEP 0016 route `/api/torrent/{info_hash}/super_seeding` toggles superseeding
         let super_resp = client
@@ -312,6 +313,29 @@ mod tests {
             crate::control::TorrentCommand::SetSuperSeeding(true)
         );
         assert!(state.stats.snapshot_torrent(info_hash).unwrap().super_seeding);
+
+        // 7. List and detail endpoints expose updated `super_seeding` field
+        let list_resp = client
+            .get(format!("{}/api/torrents", base))
+            .header("Authorization", format!("Bearer {}", token))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(list_resp.status(), reqwest::StatusCode::OK);
+        let list_json: serde_json::Value =
+            serde_json::from_str(&list_resp.text().await.unwrap()).unwrap();
+        assert_eq!(list_json[0]["super_seeding"], true);
+
+        let detail_after_resp = client
+            .get(format!("{}/api/torrent/{}", base, info_hash))
+            .header("Authorization", format!("Bearer {}", token))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(detail_after_resp.status(), reqwest::StatusCode::OK);
+        let detail_after_json: serde_json::Value =
+            serde_json::from_str(&detail_after_resp.text().await.unwrap()).unwrap();
+        assert_eq!(detail_after_json["super_seeding"], true);
 
         server_task.abort();
         let _ = fs::remove_dir_all(&temp_dir).await;

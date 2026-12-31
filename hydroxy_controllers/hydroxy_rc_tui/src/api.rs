@@ -255,6 +255,22 @@ impl ApiClient {
         Ok(())
     }
 
+    pub async fn set_super_seeding(&self, info_hash: &str, super_seeding: bool) -> Result<()> {
+        let url = format!("{}/api/torrent/{}/super_seeding", self.base_url, info_hash);
+        let resp = self
+            .apply_auth(self.client.post(&url))
+            .json(&serde_json::json!({ "super_seeding": super_seeding }))
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!(
+                "Superseeding toggle failed: HTTP {}",
+                resp.status()
+            ));
+        }
+        Ok(())
+    }
+
     pub async fn remove_torrent(&self, info_hash: &str, delete_files: bool) -> Result<()> {
         let url = format!("{}/api/torrent/{}/remove", self.base_url, info_hash);
         let resp = self

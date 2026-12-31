@@ -25,6 +25,7 @@ class TorrentStructure {
   final String totalPieces;
   final String completedPieces;
   final bool sequential;
+  final bool superSeeding;
   final int maxDownloadSpeedKbps;
   final int maxUploadSpeedKbps;
   final int maxPeers;
@@ -45,6 +46,7 @@ class TorrentStructure {
     required this.totalPieces,
     required this.completedPieces,
     this.sequential = false,
+    this.superSeeding = false,
     this.maxDownloadSpeedKbps = 0,
     this.maxUploadSpeedKbps = 0,
     this.maxPeers = 0,
@@ -67,6 +69,7 @@ class TorrentStructure {
       totalPieces: json['total_pieces']?.toString() ?? '0',
       completedPieces: json['completed_pieces']?.toString() ?? '0',
       sequential: json['sequential'] == true,
+      superSeeding: json['super_seeding'] == true,
       maxDownloadSpeedKbps:
           (json['max_download_speed_kbps'] as num?)?.toInt() ?? 0,
       maxUploadSpeedKbps:
@@ -272,6 +275,7 @@ class TorrentDetailApiItem {
   final int totalPieces;
   final int completedPieces;
   final bool sequential;
+  final bool superSeeding;
   final int maxDownloadSpeedKbps;
   final int maxUploadSpeedKbps;
   final int maxPeers;
@@ -295,6 +299,7 @@ class TorrentDetailApiItem {
     required this.totalPieces,
     required this.completedPieces,
     this.sequential = false,
+    this.superSeeding = false,
     this.maxDownloadSpeedKbps = 0,
     this.maxUploadSpeedKbps = 0,
     this.maxPeers = 0,
@@ -323,6 +328,7 @@ class TorrentDetailApiItem {
       totalPieces: (json['total_pieces'] as num?)?.toInt() ?? 0,
       completedPieces: (json['completed_pieces'] as num?)?.toInt() ?? 0,
       sequential: json['sequential'] == true,
+      superSeeding: json['super_seeding'] == true,
       maxDownloadSpeedKbps:
           (json['max_download_speed_kbps'] as num?)?.toInt() ?? 0,
       maxUploadSpeedKbps:

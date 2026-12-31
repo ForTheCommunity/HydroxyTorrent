@@ -29,6 +29,14 @@ Future<bool> setSequentialCmd({
   sequential: sequential,
 );
 
+Future<bool> setSuperSeedingCmd({
+  required String infoHash,
+  required bool superSeeding,
+}) => RustLib.instance.api.crateApiCommandsSetSuperSeedingCmd(
+  infoHash: infoHash,
+  superSeeding: superSeeding,
+);
+
 Future<bool> setTorrentLimitsCmd({
   required String infoHash,
   required BigInt maxDownloadSpeedKbps,

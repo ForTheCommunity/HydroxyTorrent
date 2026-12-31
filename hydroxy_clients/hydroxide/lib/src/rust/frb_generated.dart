@@ -73,7 +73,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1438334666;
+  int get rustContentHash => -1789642599;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -162,6 +162,11 @@ abstract class RustLibApi extends BaseApi {
   Future<bool> crateApiCommandsSetSequentialCmd({
     required String infoHash,
     required bool sequential,
+  });
+
+  Future<bool> crateApiCommandsSetSuperSeedingCmd({
+    required String infoHash,
+    required bool superSeeding,
   });
 
   Future<bool> crateApiCommandsSetTorrentLimitsCmd({
@@ -877,6 +882,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateApiCommandsSetSuperSeedingCmd({
+    required String infoHash,
+    required bool superSeeding,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(infoHash, serializer);
+          sse_encode_bool(superSeeding, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiCommandsSetSuperSeedingCmdConstMeta,
+        argValues: [infoHash, superSeeding],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCommandsSetSuperSeedingCmdConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_super_seeding_cmd",
+        argNames: ["infoHash", "superSeeding"],
+      );
+
+  @override
   Future<bool> crateApiCommandsSetTorrentLimitsCmd({
     required String infoHash,
     required BigInt maxDownloadSpeedKbps,
@@ -894,7 +934,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 23,
             port: port_,
           );
         },
@@ -934,7 +974,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 24,
             port: port_,
           );
         },
@@ -966,7 +1006,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 25,
             port: port_,
           );
         },
@@ -997,7 +1037,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1142,8 +1182,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FrbTorrentDetail dco_decode_frb_torrent_detail(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 21)
-      throw Exception('unexpected arr length: expect 21 but see ${arr.length}');
+    if (arr.length != 22)
+      throw Exception('unexpected arr length: expect 22 but see ${arr.length}');
     return FrbTorrentDetail(
       infoHash: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -1159,13 +1199,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       totalPieces: dco_decode_usize(arr[11]),
       completedPieces: dco_decode_usize(arr[12]),
       sequential: dco_decode_bool(arr[13]),
-      maxDownloadSpeedKbps: dco_decode_u_64(arr[14]),
-      maxUploadSpeedKbps: dco_decode_u_64(arr[15]),
-      maxPeers: dco_decode_usize(arr[16]),
-      pieces: dco_decode_String(arr[17]),
-      peerList: dco_decode_list_frb_peer_stats(arr[18]),
-      trackers: dco_decode_list_frb_tracker_stats(arr[19]),
-      files: dco_decode_list_frb_torrent_file_item(arr[20]),
+      superSeeding: dco_decode_bool(arr[14]),
+      maxDownloadSpeedKbps: dco_decode_u_64(arr[15]),
+      maxUploadSpeedKbps: dco_decode_u_64(arr[16]),
+      maxPeers: dco_decode_usize(arr[17]),
+      pieces: dco_decode_String(arr[18]),
+      peerList: dco_decode_list_frb_peer_stats(arr[19]),
+      trackers: dco_decode_list_frb_tracker_stats(arr[20]),
+      files: dco_decode_list_frb_torrent_file_item(arr[21]),
     );
   }
 
@@ -1189,8 +1230,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FrbTorrentItem dco_decode_frb_torrent_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 18)
-      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
+    if (arr.length != 19)
+      throw Exception('unexpected arr length: expect 19 but see ${arr.length}');
     return FrbTorrentItem(
       infoHash: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -1207,9 +1248,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       totalPieces: dco_decode_usize(arr[12]),
       completedPieces: dco_decode_usize(arr[13]),
       sequential: dco_decode_bool(arr[14]),
-      maxDownloadSpeedKbps: dco_decode_u_64(arr[15]),
-      maxUploadSpeedKbps: dco_decode_u_64(arr[16]),
-      maxPeers: dco_decode_usize(arr[17]),
+      superSeeding: dco_decode_bool(arr[15]),
+      maxDownloadSpeedKbps: dco_decode_u_64(arr[16]),
+      maxUploadSpeedKbps: dco_decode_u_64(arr[17]),
+      maxPeers: dco_decode_usize(arr[18]),
     );
   }
 
@@ -1512,6 +1554,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_totalPieces = sse_decode_usize(deserializer);
     var var_completedPieces = sse_decode_usize(deserializer);
     var var_sequential = sse_decode_bool(deserializer);
+    var var_superSeeding = sse_decode_bool(deserializer);
     var var_maxDownloadSpeedKbps = sse_decode_u_64(deserializer);
     var var_maxUploadSpeedKbps = sse_decode_u_64(deserializer);
     var var_maxPeers = sse_decode_usize(deserializer);
@@ -1534,6 +1577,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       totalPieces: var_totalPieces,
       completedPieces: var_completedPieces,
       sequential: var_sequential,
+      superSeeding: var_superSeeding,
       maxDownloadSpeedKbps: var_maxDownloadSpeedKbps,
       maxUploadSpeedKbps: var_maxUploadSpeedKbps,
       maxPeers: var_maxPeers,
@@ -1583,6 +1627,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_totalPieces = sse_decode_usize(deserializer);
     var var_completedPieces = sse_decode_usize(deserializer);
     var var_sequential = sse_decode_bool(deserializer);
+    var var_superSeeding = sse_decode_bool(deserializer);
     var var_maxDownloadSpeedKbps = sse_decode_u_64(deserializer);
     var var_maxUploadSpeedKbps = sse_decode_u_64(deserializer);
     var var_maxPeers = sse_decode_usize(deserializer);
@@ -1602,6 +1647,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       totalPieces: var_totalPieces,
       completedPieces: var_completedPieces,
       sequential: var_sequential,
+      superSeeding: var_superSeeding,
       maxDownloadSpeedKbps: var_maxDownloadSpeedKbps,
       maxUploadSpeedKbps: var_maxUploadSpeedKbps,
       maxPeers: var_maxPeers,
@@ -1969,6 +2015,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_usize(self.totalPieces, serializer);
     sse_encode_usize(self.completedPieces, serializer);
     sse_encode_bool(self.sequential, serializer);
+    sse_encode_bool(self.superSeeding, serializer);
     sse_encode_u_64(self.maxDownloadSpeedKbps, serializer);
     sse_encode_u_64(self.maxUploadSpeedKbps, serializer);
     sse_encode_usize(self.maxPeers, serializer);
@@ -2013,6 +2060,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_usize(self.totalPieces, serializer);
     sse_encode_usize(self.completedPieces, serializer);
     sse_encode_bool(self.sequential, serializer);
+    sse_encode_bool(self.superSeeding, serializer);
     sse_encode_u_64(self.maxDownloadSpeedKbps, serializer);
     sse_encode_u_64(self.maxUploadSpeedKbps, serializer);
     sse_encode_usize(self.maxPeers, serializer);

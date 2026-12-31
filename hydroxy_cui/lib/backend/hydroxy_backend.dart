@@ -94,6 +94,12 @@ abstract class HydroxyBackend {
     required bool sequential,
   });
 
+  /// Enables or disables BEP 0016 superseeding (initial seeding) mode.
+  Future<bool> setSuperSeeding({
+    required String infoHash,
+    required bool superSeeding,
+  });
+
   /// Updates per-torrent bandwidth & peer limits (`0` = unlimited / inherit global default).
   Future<bool> setTorrentLimits({
     required String infoHash,

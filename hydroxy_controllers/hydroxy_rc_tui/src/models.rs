@@ -55,6 +55,8 @@ pub struct TorrentItem {
     pub completed_pieces: usize,
     #[serde(default)]
     pub sequential: bool,
+    #[serde(default)]
+    pub super_seeding: bool,
 }
 
 impl TorrentItem {
@@ -118,6 +120,8 @@ pub struct TorrentDetail {
     pub completed_pieces: usize,
     #[serde(default)]
     pub sequential: bool,
+    #[serde(default)]
+    pub super_seeding: bool,
     #[serde(default)]
     pub pieces: String,
     #[serde(default)]

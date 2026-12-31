@@ -150,6 +150,13 @@ class HttpDaemonBackend extends HydroxyBackend {
       _setSequentialDownloadHttp(infoHash: infoHash, sequential: sequential);
 
   @override
+  Future<bool> setSuperSeeding({
+    required String infoHash,
+    required bool superSeeding,
+  }) =>
+      _setSuperSeedingHttp(infoHash: infoHash, superSeeding: superSeeding);
+
+  @override
   Future<bool> setTorrentLimits({
     required String infoHash,
     required int maxDownloadSpeedKbps,
@@ -796,6 +803,30 @@ Future<bool> _setSequentialDownloadHttp({
     final response = await client.dio.post(
       '${client.baseUrl}/api/torrent/$infoHash/sequential',
       data: {'sequential': sequential},
+      options: Options(headers: {'Content-Type': 'application/json'}),
+    );
+    return response.statusCode == 200;
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<bool> _setSuperSeedingHttp({
+  required String infoHash,
+  required bool superSeeding,
+  String? serverHostUrl,
+}) async {
+  final client = ApiClient.instance;
+  if (serverHostUrl != null &&
+      serverHostUrl.trim().isNotEmpty &&
+      serverHostUrl != 'serverHostUrl') {
+    client.setBaseUrl(serverHostUrl);
+  }
+
+  try {
+    final response = await client.dio.post(
+      '${client.baseUrl}/api/torrent/$infoHash/super_seeding',
+      data: {'super_seeding': superSeeding},
       options: Options(headers: {'Content-Type': 'application/json'}),
     );
     return response.statusCode == 200;

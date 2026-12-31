@@ -224,6 +224,7 @@ class FrbTorrentDetail {
   final BigInt totalPieces;
   final BigInt completedPieces;
   final bool sequential;
+  final bool superSeeding;
   final BigInt maxDownloadSpeedKbps;
   final BigInt maxUploadSpeedKbps;
   final BigInt maxPeers;
@@ -247,6 +248,7 @@ class FrbTorrentDetail {
     required this.totalPieces,
     required this.completedPieces,
     required this.sequential,
+    required this.superSeeding,
     required this.maxDownloadSpeedKbps,
     required this.maxUploadSpeedKbps,
     required this.maxPeers,
@@ -272,6 +274,7 @@ class FrbTorrentDetail {
       totalPieces.hashCode ^
       completedPieces.hashCode ^
       sequential.hashCode ^
+      superSeeding.hashCode ^
       maxDownloadSpeedKbps.hashCode ^
       maxUploadSpeedKbps.hashCode ^
       maxPeers.hashCode ^
@@ -299,6 +302,7 @@ class FrbTorrentDetail {
           totalPieces == other.totalPieces &&
           completedPieces == other.completedPieces &&
           sequential == other.sequential &&
+          superSeeding == other.superSeeding &&
           maxDownloadSpeedKbps == other.maxDownloadSpeedKbps &&
           maxUploadSpeedKbps == other.maxUploadSpeedKbps &&
           maxPeers == other.maxPeers &&
@@ -363,6 +367,7 @@ class FrbTorrentItem {
   final BigInt totalPieces;
   final BigInt completedPieces;
   final bool sequential;
+  final bool superSeeding;
   final BigInt maxDownloadSpeedKbps;
   final BigInt maxUploadSpeedKbps;
   final BigInt maxPeers;
@@ -383,6 +388,7 @@ class FrbTorrentItem {
     required this.totalPieces,
     required this.completedPieces,
     required this.sequential,
+    required this.superSeeding,
     required this.maxDownloadSpeedKbps,
     required this.maxUploadSpeedKbps,
     required this.maxPeers,
@@ -405,6 +411,7 @@ class FrbTorrentItem {
       totalPieces.hashCode ^
       completedPieces.hashCode ^
       sequential.hashCode ^
+      superSeeding.hashCode ^
       maxDownloadSpeedKbps.hashCode ^
       maxUploadSpeedKbps.hashCode ^
       maxPeers.hashCode;
@@ -429,6 +436,7 @@ class FrbTorrentItem {
           totalPieces == other.totalPieces &&
           completedPieces == other.completedPieces &&
           sequential == other.sequential &&
+          superSeeding == other.superSeeding &&
           maxDownloadSpeedKbps == other.maxDownloadSpeedKbps &&
           maxUploadSpeedKbps == other.maxUploadSpeedKbps &&
           maxPeers == other.maxPeers;

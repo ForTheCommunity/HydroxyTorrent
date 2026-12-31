@@ -558,6 +558,11 @@ fn draw_general_tab(f: &mut Frame, t: &TorrentItem, p: &ThemePalette, area: Rect
     } else {
         "Disabled (Rarest-First)"
     };
+    let super_str = if t.super_seeding {
+        "Enabled"
+    } else {
+        "Disabled"
+    };
 
     let lines = vec![
         Line::from(vec![
@@ -641,6 +646,17 @@ fn draw_general_tab(f: &mut Frame, t: &TorrentItem, p: &ThemePalette, area: Rect
             ),
             Span::styled("Sequential: ", Style::default().fg(p.text_muted)),
             Span::styled(seq_str, Style::default().fg(p.accent_amber)),
+        ]),
+        Line::from(vec![
+            Span::styled(" Superseed:   ", Style::default().fg(p.text_muted)),
+            Span::styled(
+                super_str,
+                Style::default().fg(if t.super_seeding {
+                    p.accent_green
+                } else {
+                    p.text_secondary
+                }),
+            ),
         ]),
     ];
 
@@ -1309,7 +1325,7 @@ fn draw_logs_modal(f: &mut Frame, app: &App, p: &ThemePalette, area: Rect) {
 }
 
 fn draw_help_modal(f: &mut Frame, p: &ThemePalette, area: Rect) {
-    let popup = centered_rect(68, 22, area);
+    let popup = centered_rect(68, 23, area);
     f.render_widget(Clear, popup);
 
     let block = Block::default()
@@ -1371,6 +1387,7 @@ fn draw_help_modal(f: &mut Frame, p: &ThemePalette, area: Rect) {
             "Force Recheck / Force Reannounce selected torrent(s)",
         ),
         row("o", "Toggle Sequential vs Rarest-First download mode"),
+        row("u", "Toggle Superseeding (BEP 0016 initial seeding) mode"),
         row(
             "x / Delete",
             "Remove selected torrent(s) (with delete-files option)",

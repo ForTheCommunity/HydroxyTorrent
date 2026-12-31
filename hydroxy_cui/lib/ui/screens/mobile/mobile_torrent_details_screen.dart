@@ -117,6 +117,37 @@ class _MobileTorrentDetailsScreenState extends State<MobileTorrentDetailsScreen>
     }
   }
 
+  Future<void> _toggleSuperSeeding(bool enable) async {
+    final backend = context.read<HydroxyBackend>();
+    final colors = context.appColors;
+    await backend.setSuperSeeding(
+      infoHash: _torrent.infoHash,
+      superSeeding: enable,
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Superseeding ${enable ? "Enabled" : "Disabled"}',
+            style: TextStyle(
+              color: colors.snackBarTextColor,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          duration: const Duration(seconds: 2),
+          backgroundColor: colors.snackBarBackgroundColor,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(color: colors.popupMenuBorderColor),
+          ),
+        ),
+      );
+      context.read<TorrentsBloc>().add(const TorrentsEvent.fetch());
+    }
+  }
+
   Future<void> _editLimits() async {
     final result = await TorrentLimitsDialog.showForTorrent(context, _torrent);
     if (result == null || !mounted) return;
@@ -297,6 +328,9 @@ class _MobileTorrentDetailsScreenState extends State<MobileTorrentDetailsScreen>
                   case 'seq':
                     _toggleSequential(!_torrent.sequential);
                     break;
+                  case 'super_seeding':
+                    _toggleSuperSeeding(!_torrent.superSeeding);
+                    break;
                   case 'limits':
                     _editLimits();
                     break;
@@ -325,6 +359,30 @@ class _MobileTorrentDetailsScreenState extends State<MobileTorrentDetailsScreen>
                         _torrent.sequential
                             ? 'Disable Sequential'
                             : 'Enable Sequential',
+                        style: TextStyle(
+                          color: colors.tablePrimaryTextColor,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'super_seeding',
+                  child: Row(
+                    children: [
+                      Icon(
+                        _torrent.superSeeding
+                            ? Icons.check_box_outlined
+                            : Icons.check_box_outline_blank,
+                        size: 16,
+                        color: colors.accentGreenColor,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _torrent.superSeeding
+                            ? 'Disable Superseeding'
+                            : 'Enable Superseeding',
                         style: TextStyle(
                           color: colors.tablePrimaryTextColor,
                           fontSize: 13,
@@ -1000,6 +1058,40 @@ class _MobileTorrentDetailsScreenState extends State<MobileTorrentDetailsScreen>
                         value: _torrent.sequential,
                         activeColor: colors.accentBlueColor,
                         onChanged: (val) => _toggleSequential(val),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Superseeding: ',
+                            style: TextStyle(
+                              color: colors.dataLabelTextColor,
+                              fontSize: 11,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _torrent.superSeeding ? 'Enabled' : 'Disabled',
+                            style: TextStyle(
+                              color: _torrent.superSeeding
+                                  ? colors.accentGreenColor
+                                  : colors.tableSecondaryTextColor,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Spacer(),
+                      Switch(
+                        value: _torrent.superSeeding,
+                        activeThumbColor: colors.accentGreenColor,
+                        onChanged: (val) => _toggleSuperSeeding(val),
                       ),
                     ],
                   ),
