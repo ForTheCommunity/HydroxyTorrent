@@ -66,6 +66,13 @@ class HttpDaemonBackend extends HydroxyBackend {
   String get processMemoryLabel => 'Daemon';
 
   @override
+  String get emptyTorrentsMessage =>
+      'Torrents downloaded via daemon will appear here.';
+
+  @override
+  String get connectingMessage => 'Connecting to daemon...';
+
+  @override
   bool get supportsLogout => true;
 
   @override

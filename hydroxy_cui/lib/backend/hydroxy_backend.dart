@@ -26,6 +26,13 @@ abstract class HydroxyBackend {
   /// Label prefix for process memory usage (e.g. 'Daemon' vs 'App').
   String get processMemoryLabel => 'App';
 
+  /// Helper text displayed when no torrents have been added yet.
+  String get emptyTorrentsMessage =>
+      'Add a .torrent file or magnet link to start downloading.';
+
+  /// Status text displayed while connecting to the backend / starting the engine.
+  String get connectingMessage => 'Starting engine...';
+
   /// Whether this client uses remote session authentication (shows Logout button).
   bool get supportsLogout => false;
 

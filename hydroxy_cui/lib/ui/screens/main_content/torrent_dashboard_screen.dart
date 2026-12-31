@@ -1160,10 +1160,10 @@ class _TorrentDashboardScreenState extends State<TorrentDashboardScreen> {
               .toList();
 
           final Widget tableContent = state.when(
-            initial: () => const Center(
+            initial: () => Center(
               child: Text(
-                'Connecting to daemon...',
-                style: TextStyle(color: Colors.white54, fontSize: 13),
+                context.read<HydroxyBackend>().connectingMessage,
+                style: const TextStyle(color: Colors.white54, fontSize: 13),
               ),
             ),
             loading: () => const Center(

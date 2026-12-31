@@ -288,8 +288,8 @@ class _LogViewerDialogState extends State<LogViewerDialog> {
       if (mounted && !_isLoadingMajor) {
         // Silently keep existing logs on polling failure
       } else if (mounted) {
-        final errText =
-            'Failed to fetch major logs: $e\nEnsure the daemon is running.';
+        final backend = context.read<HydroxyBackend>();
+        final errText = 'Failed to fetch major logs: ${backend.formatError(e)}';
         setState(() {
           _rawMajorLogs = errText;
           _majorLines = [_LogLine.parse(1, errText)];
@@ -541,7 +541,9 @@ class _LogViewerDialogState extends State<LogViewerDialog> {
             ),
             const SizedBox(width: 6),
             Text(
-              isCompact ? 'Logs' : 'Daemon Logs',
+              isCompact
+                  ? 'Logs'
+                  : '${context.read<HydroxyBackend>().processMemoryLabel} Logs',
               style: TextStyle(
                 color: colors.titleBarTextColor,
                 fontWeight: FontWeight.bold,

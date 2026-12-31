@@ -1123,6 +1123,7 @@ class _MobileMainScreenState extends State<MobileMainScreen> {
 
   Widget _buildEmptyState(BuildContext context, bool noTorrentsAtAll) {
     final colors = context.appColors;
+    final backend = context.read<HydroxyBackend>();
 
     return Center(
       child: Padding(
@@ -1154,7 +1155,7 @@ class _MobileMainScreenState extends State<MobileMainScreen> {
             const SizedBox(height: 6),
             Text(
               noTorrentsAtAll
-                  ? 'Torrents downloaded via daemon will appear here.'
+                  ? backend.emptyTorrentsMessage
                   : 'Try changing category filter or search query.',
               style: TextStyle(
                 color: colors.tableSecondaryTextColor,
