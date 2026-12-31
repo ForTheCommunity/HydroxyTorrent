@@ -11,7 +11,7 @@ use crate::errors::TrackerError;
 
 pub mod errors;
 mod http_s;
-mod udp;
+pub mod udp;
 mod ws;
 
 const DNS_POSITIVE_TTL: Duration = Duration::from_secs(600);

@@ -89,6 +89,7 @@ Fast, keyboard-driven terminal interface for controlling a Hydroxy Daemon locall
 | **[BEP 0027](https://www.bittorrent.org/beps/bep_0027.html)** | Private Torrents |
 | **[BEP 0032](https://www.bittorrent.org/beps/bep_0032.html)** | IPv6 Extension for DHT |
 | **[BEP 0040](https://www.bittorrent.org/beps/bep_0040.html)** | Canonical Peer Priority |
+| **[BEP 0041](https://www.bittorrent.org/beps/bep_0041.html)** | UDP Tracker Protocol Extensions | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0042](https://www.bittorrent.org/beps/bep_0042.html)** | DHT Security extension |
 | **[BEP 0043](https://www.bittorrent.org/beps/bep_0043.html)** | Read-only DHT Nodes |
 | **[BEP 0047](https://www.bittorrent.org/beps/bep_0047.html)** | Padding Files & Extended File Attributes |
@@ -108,7 +109,6 @@ The following BEPs are planned or currently in research for future releases:
 | **[BEP 0016](https://www.bittorrent.org/beps/bep_0016.html)** | Superseeding | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0017](https://www.bittorrent.org/beps/bep_0017.html)** | HTTP Seeding (Hoffman-style) | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0029](https://www.bittorrent.org/beps/bep_0029.html)** | Micro Transport Protocol (uTP) | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
-| **[BEP 0041](https://www.bittorrent.org/beps/bep_0041.html)** | UDP Tracker Protocol Extensions | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0044](https://www.bittorrent.org/beps/bep_0044.html)** | Storing Arbitrary Data in the DHT | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0045](https://www.bittorrent.org/beps/bep_0045.html)** | Multiple-address Operation for the BitTorrent DHT | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
 | **[BEP 0051](https://www.bittorrent.org/beps/bep_0051.html)** | DHT Infohash Indexing | [ShaswotNepal](https://gitlab.com/ShaswotNepal) |
