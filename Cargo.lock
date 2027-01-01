@@ -1218,6 +1218,7 @@ version = "0.1.0"
 dependencies = [
  "hydroxy_bencode",
  "rand 0.10.5",
+ "ring",
  "sha1",
  "thiserror 2.0.27",
  "tokio",

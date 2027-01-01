@@ -112,6 +112,24 @@ pub enum QueryPayload {
         target: NodeId,
         want: WantFlags,
     },
+    /// BEP 0044: Fetch an arbitrary immutable or mutable DHT item (`get` query).
+    GetItem {
+        id: NodeId,
+        target: NodeId,
+        seq: Option<i64>,
+        want: WantFlags,
+    },
+    /// BEP 0044: Store an arbitrary immutable or mutable DHT item (`put` query).
+    PutItem {
+        id: NodeId,
+        token: Vec<u8>,
+        value: BencodedValue,
+        public_key: Option<[u8; 32]>,
+        signature: Option<[u8; 64]>,
+        seq: Option<i64>,
+        salt: Option<Vec<u8>>,
+        cas: Option<i64>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,6 +160,17 @@ pub enum ResponsePayload {
         nodes6: Vec<NodeInfo>,
         num: u64,
         samples: Vec<NodeId>,
+    },
+    /// BEP 0044: Response to a `get` query carrying value and/or mutable signature fields.
+    GetItem {
+        id: NodeId,
+        token: Vec<u8>,
+        nodes: Vec<NodeInfo>,
+        nodes6: Vec<NodeInfo>,
+        value: Option<BencodedValue>,
+        public_key: Option<[u8; 32]>,
+        signature: Option<[u8; 64]>,
+        seq: Option<i64>,
     },
 }
 
@@ -233,6 +262,54 @@ impl KRPCMessage {
                         args.insert(b"target".to_vec(), BencodedValue::String(target.to_vec()));
                         if let Some(w) = want.to_bencoded() {
                             args.insert(b"want".to_vec(), w);
+                        }
+                    }
+                    QueryPayload::GetItem {
+                        id,
+                        target,
+                        seq,
+                        want,
+                    } => {
+                        map.insert(b"q".to_vec(), BencodedValue::String(b"get".to_vec()));
+                        args.insert(b"id".to_vec(), BencodedValue::String(id.to_vec()));
+                        args.insert(b"target".to_vec(), BencodedValue::String(target.to_vec()));
+                        if let Some(s) = seq {
+                            args.insert(b"seq".to_vec(), BencodedValue::Integer(*s));
+                        }
+                        if let Some(w) = want.to_bencoded() {
+                            args.insert(b"want".to_vec(), w);
+                        }
+                    }
+                    QueryPayload::PutItem {
+                        id,
+                        token,
+                        value,
+                        public_key,
+                        signature,
+                        seq,
+                        salt,
+                        cas,
+                    } => {
+                        map.insert(b"q".to_vec(), BencodedValue::String(b"put".to_vec()));
+                        args.insert(b"id".to_vec(), BencodedValue::String(id.to_vec()));
+                        args.insert(b"token".to_vec(), BencodedValue::String(token.clone()));
+                        args.insert(b"v".to_vec(), value.clone());
+                        if let Some(k) = public_key {
+                            args.insert(b"k".to_vec(), BencodedValue::String(k.to_vec()));
+                        }
+                        if let Some(sig) = signature {
+                            args.insert(b"sig".to_vec(), BencodedValue::String(sig.to_vec()));
+                        }
+                        if let Some(s) = seq {
+                            args.insert(b"seq".to_vec(), BencodedValue::Integer(*s));
+                        }
+                        if let Some(sa) = salt {
+                            if !sa.is_empty() {
+                                args.insert(b"salt".to_vec(), BencodedValue::String(sa.clone()));
+                            }
+                        }
+                        if let Some(c) = cas {
+                            args.insert(b"cas".to_vec(), BencodedValue::Integer(*c));
                         }
                     }
                 }
@@ -336,6 +413,43 @@ impl KRPCMessage {
                             sample_bytes.extend_from_slice(h);
                         }
                         res.insert(b"samples".to_vec(), BencodedValue::String(sample_bytes));
+                    }
+                    ResponsePayload::GetItem {
+                        id,
+                        token,
+                        nodes,
+                        nodes6,
+                        value,
+                        public_key,
+                        signature,
+                        seq,
+                    } => {
+                        res.insert(b"id".to_vec(), BencodedValue::String(id.to_vec()));
+                        res.insert(b"token".to_vec(), BencodedValue::String(token.clone()));
+                        if !nodes.is_empty() {
+                            res.insert(
+                                b"nodes".to_vec(),
+                                BencodedValue::String(compact_nodes_encode(nodes)),
+                            );
+                        }
+                        if !nodes6.is_empty() {
+                            res.insert(
+                                b"nodes6".to_vec(),
+                                BencodedValue::String(compact_nodes6_encode(nodes6)),
+                            );
+                        }
+                        if let Some(v) = value {
+                            res.insert(b"v".to_vec(), v.clone());
+                        }
+                        if let Some(k) = public_key {
+                            res.insert(b"k".to_vec(), BencodedValue::String(k.to_vec()));
+                        }
+                        if let Some(sig) = signature {
+                            res.insert(b"sig".to_vec(), BencodedValue::String(sig.to_vec()));
+                        }
+                        if let Some(s) = seq {
+                            res.insert(b"seq".to_vec(), BencodedValue::Integer(*s));
+                        }
                     }
                 }
                 map.insert(b"r".to_vec(), BencodedValue::Dictionary(res));
@@ -472,7 +586,58 @@ impl KRPCMessage {
                         let want = WantFlags::from_args(args);
                         QueryPayload::SampleInfoHashes { id, target, want }
                     }
-
+                    b"get" => {
+                        let target = get_node_id(args, b"target")
+                            .ok_or_else(|| DHTError::Protocol("Missing 'target' in get".into()))?;
+                        let seq = args.get(b"seq".as_slice()).and_then(|v| match v {
+                            BencodedValue::Integer(i) => Some(*i),
+                            _ => None,
+                        });
+                        let want = WantFlags::from_args(args);
+                        QueryPayload::GetItem {
+                            id,
+                            target,
+                            seq,
+                            want,
+                        }
+                    }
+                    b"put" => {
+                        let token = args
+                            .get(b"token".as_slice())
+                            .and_then(|v| match v {
+                                BencodedValue::String(s) => Some(s.clone()),
+                                _ => None,
+                            })
+                            .ok_or_else(|| DHTError::Protocol("Missing 'token' in put".into()))?;
+                        let value = args
+                            .get(b"v".as_slice())
+                            .cloned()
+                            .ok_or_else(|| DHTError::Protocol("Missing 'v' in put".into()))?;
+                        let public_key = get_fixed_bytes::<32>(args, b"k");
+                        let signature = get_fixed_bytes::<64>(args, b"sig");
+                        let seq = args.get(b"seq".as_slice()).and_then(|v| match v {
+                            BencodedValue::Integer(i) => Some(*i),
+                            _ => None,
+                        });
+                        let salt = args.get(b"salt".as_slice()).and_then(|v| match v {
+                            BencodedValue::String(s) => Some(s.clone()),
+                            _ => None,
+                        });
+                        let cas = args.get(b"cas".as_slice()).and_then(|v| match v {
+                            BencodedValue::Integer(i) => Some(*i),
+                            _ => None,
+                        });
+                        QueryPayload::PutItem {
+                            id,
+                            token,
+                            value,
+                            public_key,
+                            signature,
+                            seq,
+                            salt,
+                            cas,
+                        }
+                    }
                     other => {
                         return Err(DHTError::Protocol(format!(
                             "Unknown query method: {:?}",
@@ -552,6 +717,11 @@ impl KRPCMessage {
                     || (res.contains_key(b"interval".as_slice())
                         && res.contains_key(b"num".as_slice()));
 
+                let has_bep44_item_keys = res.contains_key(b"v".as_slice())
+                    || res.contains_key(b"k".as_slice())
+                    || res.contains_key(b"sig".as_slice())
+                    || res.contains_key(b"seq".as_slice());
+
                 let response = if has_samples_key {
                     let interval = res
                         .get(b"interval".as_slice())
@@ -596,6 +766,24 @@ impl KRPCMessage {
                         nodes6,
                         num,
                         samples,
+                    }
+                } else if has_bep44_item_keys {
+                    let value = res.get(b"v".as_slice()).cloned();
+                    let public_key = get_fixed_bytes::<32>(res, b"k");
+                    let signature = get_fixed_bytes::<64>(res, b"sig");
+                    let seq = res.get(b"seq".as_slice()).and_then(|v| match v {
+                        BencodedValue::Integer(i) => Some(*i),
+                        _ => None,
+                    });
+                    ResponsePayload::GetItem {
+                        id,
+                        token: token.unwrap_or_default(),
+                        nodes,
+                        nodes6,
+                        value,
+                        public_key,
+                        signature,
+                        seq,
                     }
                 } else if let Some(token) = token {
                     ResponsePayload::GetPeers {
@@ -666,11 +854,18 @@ impl KRPCMessage {
 }
 
 fn get_node_id(dict: &BTreeMap<Vec<u8>, BencodedValue>, key: &[u8]) -> Option<NodeId> {
+    get_fixed_bytes::<20>(dict, key)
+}
+
+fn get_fixed_bytes<const N: usize>(
+    dict: &BTreeMap<Vec<u8>, BencodedValue>,
+    key: &[u8],
+) -> Option<[u8; N]> {
     dict.get(key).and_then(|v| match v {
-        BencodedValue::String(s) if s.len() == 20 => {
-            let mut id = [0u8; 20];
-            id.copy_from_slice(s);
-            Some(id)
+        BencodedValue::String(s) if s.len() == N => {
+            let mut out = [0u8; N];
+            out.copy_from_slice(s);
+            Some(out)
         }
         _ => None,
     })
@@ -859,5 +1054,52 @@ mod tests {
         bad_root.insert(b"y".to_vec(), BencodedValue::String(b"r".to_vec()));
         bad_root.insert(b"r".to_vec(), BencodedValue::Dictionary(bad_r));
         assert!(KRPCMessage::from_bytes(&encode(&BencodedValue::Dictionary(bad_root))).is_err());
+    }
+
+    #[test]
+    fn test_bep0044_get_and_put_krpc_roundtrip() {
+        let get_q = KRPCMessage::Query {
+            transaction_id: b"g1".to_vec(),
+            query: QueryPayload::GetItem {
+                id: [1u8; 20],
+                target: [0x99; 20],
+                seq: Some(5),
+                want: WantFlags::BOTH,
+            },
+            read_only: false,
+        };
+        assert_eq!(KRPCMessage::from_bytes(&get_q.to_bytes()).unwrap(), get_q);
+
+        let put_q = KRPCMessage::Query {
+            transaction_id: b"p1".to_vec(),
+            query: QueryPayload::PutItem {
+                id: [1u8; 20],
+                token: b"tok".to_vec(),
+                value: BencodedValue::String(b"Hello World!".to_vec()),
+                public_key: Some([0xAA; 32]),
+                signature: Some([0xBB; 64]),
+                seq: Some(1),
+                salt: Some(b"foobar".to_vec()),
+                cas: Some(0),
+            },
+            read_only: false,
+        };
+        assert_eq!(KRPCMessage::from_bytes(&put_q.to_bytes()).unwrap(), put_q);
+
+        let get_r = KRPCMessage::Response {
+            transaction_id: b"g1".to_vec(),
+            response: ResponsePayload::GetItem {
+                id: [2u8; 20],
+                token: b"tok2".to_vec(),
+                nodes: vec![],
+                nodes6: vec![],
+                value: Some(BencodedValue::String(b"Hello World!".to_vec())),
+                public_key: Some([0xAA; 32]),
+                signature: Some([0xBB; 64]),
+                seq: Some(1),
+            },
+            requester_ip: None,
+        };
+        assert_eq!(KRPCMessage::from_bytes(&get_r.to_bytes()).unwrap(), get_r);
     }
 }

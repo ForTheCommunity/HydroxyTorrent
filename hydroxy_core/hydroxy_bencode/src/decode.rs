@@ -3,7 +3,7 @@ use std::fmt;
 
 use crate::errors::DecodeError;
 
-#[derive(PartialEq, PartialOrd)]
+#[derive(Clone, Eq, PartialEq, PartialOrd)]
 pub enum BencodedValue {
     String(Vec<u8>),
     Integer(i64),

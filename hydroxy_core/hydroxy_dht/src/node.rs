@@ -15,6 +15,11 @@ use tokio::{
 use tracing::{debug, info, trace, warn};
 
 use crate::{
+    dht_store::{
+        ERROR_INVALID_SIGNATURE, ERROR_VALUE_TOO_BIG, ITEM_EXPIRY, ItemStorage,
+        MAX_DHT_STORE_VALUE_SIZE, MutableItem, StoredItem, immutable_target, mutable_target,
+        verify_mutable_signature,
+    },
     errors::DHTError,
     id::{
         NodeId, NodeInfo, compare_distance, generate_bep42_node_id, generate_random_id,
@@ -25,6 +30,7 @@ use crate::{
     storage::PeerStorage,
     token::TokenManager,
 };
+use hydroxy_bencode::{decode::BencodedValue, encode::encode};
 
 pub const DEFAULT_BOOTSTRAP_ROUTERS: &[&str] = &[
     // Router 1 => maintained by BitTorrent, Inc.
@@ -94,6 +100,7 @@ pub struct DHTInner {
     routing_table_v6: RwLock<RoutingTable>,
     token_manager: RwLock<TokenManager>,
     peer_storage: RwLock<PeerStorage>,
+    item_storage: RwLock<ItemStorage>,
     pending_queries: Mutex<HashMap<Vec<u8>, (oneshot::Sender<KRPCMessage>, Instant)>>,
     external_ip_votes: Mutex<HashMap<IpAddr, usize>>,
     tx_counter: AtomicU32,
@@ -187,6 +194,7 @@ impl DHTNode {
             routing_table_v6: RwLock::new(RoutingTable::new(local_id)),
             token_manager: RwLock::new(TokenManager::new()),
             peer_storage: RwLock::new(PeerStorage::new()),
+            item_storage: RwLock::new(ItemStorage::new()),
             pending_queries: Mutex::new(HashMap::new()),
             external_ip_votes: Mutex::new(HashMap::new()),
             tx_counter: AtomicU32::new(1),
@@ -338,10 +346,14 @@ impl DHTNode {
                         tokens.maybe_rotate();
                     }
 
-                    // Prune expired peers
+                    // Prune expired peers & BEP 0044 stored items
                     {
                         let mut storage = inner.peer_storage.write().await;
                         storage.prune_expired(Duration::from_secs(30 * 60));
+                    }
+                    {
+                        let mut items = inner.item_storage.write().await;
+                        items.prune_expired(ITEM_EXPIRY);
                     }
 
                     // Refresh stale buckets in both IPv4 and IPv6 routing tables
@@ -488,6 +500,7 @@ impl DHTHandle {
                     ResponsePayload::GetPeers { id, .. } => *id,
                     ResponsePayload::AnnouncePeer { id } => *id,
                     ResponsePayload::SampleInfoHashes { id, .. } => *id,
+                    ResponsePayload::GetItem { id, .. } => *id,
                 };
                 self.inner.record_node_success(&node_id, target).await;
                 Ok(response)
@@ -959,6 +972,266 @@ impl DHTHandle {
 
         discovered.into_iter().collect()
     }
+
+    /// Internal BEP 0044 iterative `get` lookup returning collected `(node, token)` pairs
+    /// and all raw `GetItem` responses carrying data.
+    async fn lookup_item_raw(
+        &self,
+        target: NodeId,
+        seq_filter: Option<i64>,
+    ) -> (
+        Vec<(NodeInfo, Vec<u8>)>,
+        Vec<(
+            Option<BencodedValue>,
+            Option<[u8; 32]>,
+            Option<[u8; 64]>,
+            Option<i64>,
+        )>,
+    ) {
+        let mut candidates = self
+            .inner
+            .routing_table_v4
+            .read()
+            .await
+            .closest_nodes(&target, 8);
+        candidates.extend(
+            self.inner
+                .routing_table_v6
+                .read()
+                .await
+                .closest_nodes(&target, 8),
+        );
+        if candidates.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
+
+        let want = self.inner.default_want_flags();
+        let mut queried: HashSet<SocketAddr> = HashSet::new();
+        let mut token_map: HashMap<SocketAddr, (NodeInfo, Vec<u8>)> = HashMap::new();
+        let mut found_items = Vec::new();
+
+        for _ in 0..8 {
+            candidates.sort_by(|a, b| compare_distance(&target, &a.id, &b.id));
+            let to_query: Vec<NodeInfo> = candidates
+                .iter()
+                .filter(|n| !queried.contains(&n.addr))
+                .take(MAX_CONCURRENT_LOOKUPS)
+                .copied()
+                .collect();
+            if to_query.is_empty() {
+                break;
+            }
+
+            let mut tasks = Vec::with_capacity(to_query.len());
+            for node in to_query {
+                queried.insert(node.addr);
+                let h = self.clone();
+                let my_id = self.inner.current_local_id();
+                tasks.push(async move {
+                    let q = QueryPayload::GetItem {
+                        id: my_id,
+                        target,
+                        seq: seq_filter,
+                        want,
+                    };
+                    let resp = h.send_query(node.addr, q).await;
+                    (node, resp)
+                });
+            }
+
+            let results = futures_util_join_all(tasks).await;
+            for (node, res) in results {
+                match res {
+                    Ok(ResponsePayload::GetItem {
+                        id: resp_id,
+                        token,
+                        nodes,
+                        nodes6,
+                        value,
+                        public_key,
+                        signature,
+                        seq,
+                    }) => {
+                        if !token.is_empty() {
+                            token_map.insert(node.addr, (NodeInfo::new(resp_id, node.addr), token));
+                        }
+                        found_items.push((value, public_key, signature, seq));
+                        for closer in nodes.into_iter().chain(nodes6.into_iter()) {
+                            if closer.id == self.inner.current_local_id() {
+                                continue;
+                            }
+                            self.inner.inject_discovered_node(closer).await;
+                            if !queried.contains(&closer.addr)
+                                && !candidates.iter().any(|c| c.addr == closer.addr)
+                            {
+                                candidates.push(closer);
+                            }
+                        }
+                    }
+                    // Per BEP 0044, a `get` response without an item has `{id, token, nodes}` —
+                    // wire-identical to an empty-peers `GetPeers` response.
+                    Ok(ResponsePayload::GetPeers {
+                        id: resp_id,
+                        token,
+                        nodes,
+                        nodes6,
+                        ..
+                    }) => {
+                        if !token.is_empty() {
+                            token_map.insert(node.addr, (NodeInfo::new(resp_id, node.addr), token));
+                        }
+                        for closer in nodes.into_iter().chain(nodes6.into_iter()) {
+                            if closer.id == self.inner.current_local_id() {
+                                continue;
+                            }
+                            self.inner.inject_discovered_node(closer).await;
+                            if !queried.contains(&closer.addr)
+                                && !candidates.iter().any(|c| c.addr == closer.addr)
+                            {
+                                candidates.push(closer);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let mut tokens: Vec<(NodeInfo, Vec<u8>)> = token_map.into_values().collect();
+        tokens.sort_by(|a, b| compare_distance(&target, &a.0.id, &b.0.id));
+        tokens.truncate(8);
+        (tokens, found_items)
+    }
+
+    /// BEP 0044: Fetches and verifies an immutable item (`SHA-1(bencode(v)) == target`).
+    pub async fn get_immutable(&self, target: NodeId) -> Option<BencodedValue> {
+        let (_, items) = self.lookup_item_raw(target, None).await;
+        for (val_opt, _, _, _) in items {
+            if let Some(val) = val_opt {
+                if immutable_target(&val) == target {
+                    return Some(val);
+                }
+            }
+        }
+        None
+    }
+
+    /// BEP 0044: Stores an immutable item on the closest DHT nodes, returning `(target, stored_count)`.
+    pub async fn put_immutable(&self, value: BencodedValue) -> Result<(NodeId, usize), DHTError> {
+        if encode(&value).len() > MAX_DHT_STORE_VALUE_SIZE {
+            return Err(DHTError::KrpcError {
+                code: ERROR_VALUE_TOO_BIG,
+                message: "message (v field) too big".to_string(),
+            });
+        }
+        let target = immutable_target(&value);
+        let (nodes_with_tokens, _) = self.lookup_item_raw(target, None).await;
+
+        let mut tasks = Vec::with_capacity(nodes_with_tokens.len());
+        for (node, token) in nodes_with_tokens {
+            let h = self.clone();
+            let my_id = self.inner.current_local_id();
+            let val_clone = value.clone();
+            tasks.push(async move {
+                let q = QueryPayload::PutItem {
+                    id: my_id,
+                    token,
+                    value: val_clone,
+                    public_key: None,
+                    signature: None,
+                    seq: None,
+                    salt: None,
+                    cas: None,
+                };
+                h.send_query(node.addr, q).await
+            });
+        }
+
+        let results = futures_util_join_all(tasks).await;
+        let stored = results.into_iter().filter(|r| r.is_ok()).count();
+        Ok((target, stored))
+    }
+
+    /// BEP 0044: Fetches and verifies the highest-sequence mutable item for `(public_key, salt)`.
+    pub async fn get_mutable(
+        &self,
+        public_key: [u8; 32],
+        salt: &[u8],
+        min_seq: Option<i64>,
+    ) -> Option<MutableItem> {
+        let target = mutable_target(&public_key, salt);
+        let (_, items) = self.lookup_item_raw(target, min_seq).await;
+
+        let mut best: Option<MutableItem> = None;
+        for (val_opt, k_opt, sig_opt, seq_opt) in items {
+            let (Some(val), Some(k), Some(sig), Some(seq)) = (val_opt, k_opt, sig_opt, seq_opt)
+            else {
+                continue;
+            };
+            if k != public_key {
+                continue;
+            }
+            if !verify_mutable_signature(&k, &sig, salt, seq, &val) {
+                continue;
+            }
+            let is_newer = best.as_ref().map(|b| seq > b.seq).unwrap_or(true);
+            if is_newer {
+                best = Some(MutableItem {
+                    public_key: k,
+                    signature: sig,
+                    seq,
+                    salt: salt.to_vec(),
+                    value: val,
+                });
+            }
+        }
+        best
+    }
+
+    /// BEP 0044: Stores a signed mutable item on the closest DHT nodes with optional `cas`,
+    /// returning `(target, stored_count)`.
+    pub async fn put_mutable(
+        &self,
+        item: MutableItem,
+        cas: Option<i64>,
+    ) -> Result<(NodeId, usize), DHTError> {
+        if !item.verify() {
+            return Err(DHTError::KrpcError {
+                code: ERROR_INVALID_SIGNATURE,
+                message: "invalid signature".to_string(),
+            });
+        }
+        let target = item.target();
+        let (nodes_with_tokens, _) = self.lookup_item_raw(target, None).await;
+
+        let mut tasks = Vec::with_capacity(nodes_with_tokens.len());
+        for (node, token) in nodes_with_tokens {
+            let h = self.clone();
+            let my_id = self.inner.current_local_id();
+            let it = item.clone();
+            tasks.push(async move {
+                let q = QueryPayload::PutItem {
+                    id: my_id,
+                    token,
+                    value: it.value,
+                    public_key: Some(it.public_key),
+                    signature: Some(it.signature),
+                    seq: Some(it.seq),
+                    salt: if it.salt.is_empty() {
+                        None
+                    } else {
+                        Some(it.salt)
+                    },
+                    cas,
+                };
+                h.send_query(node.addr, q).await
+            });
+        }
+
+        let results = futures_util_join_all(tasks).await;
+        let stored = results.into_iter().filter(|r| r.is_ok()).count();
+        Ok((target, stored))
+    }
 }
 
 impl DHTInner {
@@ -1117,6 +1390,8 @@ impl DHTInner {
             QueryPayload::GetPeers { id, .. } => *id,
             QueryPayload::AnnouncePeer { id, .. } => *id,
             QueryPayload::SampleInfoHashes { id, .. } => *id,
+            QueryPayload::GetItem { id, .. } => *id,
+            QueryPayload::PutItem { id, .. } => *id,
         };
 
         // BEP 0043: Never insert read-only (`ro: 1`) peers into our routing table.
@@ -1270,6 +1545,139 @@ impl DHTInner {
                         samples,
                     },
                     requester_ip: Some(from),
+                }
+            }
+
+            QueryPayload::GetItem {
+                target, seq, want, ..
+            } => {
+                let (want_n4, want_n6) = want.effective_for_source(&from);
+                let token = {
+                    let tm = self.token_manager.read().await;
+                    tm.generate_token(&from.ip())
+                };
+                let nodes = if want_n4 {
+                    self.routing_table_v4.read().await.closest_nodes(&target, 8)
+                } else {
+                    Vec::new()
+                };
+                let nodes6 = if want_n6 {
+                    self.routing_table_v6.read().await.closest_nodes(&target, 8)
+                } else {
+                    Vec::new()
+                };
+
+                let stored_opt = {
+                    let items = self.item_storage.read().await;
+                    items.get(&target).cloned()
+                };
+
+                let (value, public_key, signature, resp_seq) = match stored_opt {
+                    Some(StoredItem::Immutable { value, .. }) => (Some(value), None, None, None),
+                    Some(StoredItem::Mutable { item, .. }) => {
+                        // BEP 0044: If querier's `seq` is >= stored `seq`, omit `v`/`k`/`sig`
+                        if let Some(q_seq) = seq {
+                            if item.seq <= q_seq {
+                                (None, None, None, Some(item.seq))
+                            } else {
+                                (
+                                    Some(item.value),
+                                    Some(item.public_key),
+                                    Some(item.signature),
+                                    Some(item.seq),
+                                )
+                            }
+                        } else {
+                            (
+                                Some(item.value),
+                                Some(item.public_key),
+                                Some(item.signature),
+                                Some(item.seq),
+                            )
+                        }
+                    }
+                    None => (None, None, None, None),
+                };
+
+                KRPCMessage::Response {
+                    transaction_id: tx_id,
+                    response: ResponsePayload::GetItem {
+                        id: local_id,
+                        token,
+                        nodes,
+                        nodes6,
+                        value,
+                        public_key,
+                        signature,
+                        seq: resp_seq,
+                    },
+                    requester_ip: Some(from),
+                }
+            }
+            QueryPayload::PutItem {
+                token,
+                value,
+                public_key,
+                signature,
+                seq,
+                salt,
+                cas,
+                ..
+            } => {
+                let token_valid = {
+                    let tm = self.token_manager.read().await;
+                    tm.validate_token(&from.ip(), &token)
+                };
+                if !token_valid {
+                    KRPCMessage::Error {
+                        transaction_id: tx_id,
+                        code: 203,
+                        message: "Invalid token".to_string(),
+                    }
+                } else if public_key.is_some() || signature.is_some() || seq.is_some() {
+                    match (public_key, signature, seq) {
+                        (Some(k), Some(sig), Some(s)) => {
+                            let item = MutableItem {
+                                public_key: k,
+                                signature: sig,
+                                seq: s,
+                                salt: salt.unwrap_or_default(),
+                                value,
+                            };
+                            let put_res = self.item_storage.write().await.put_mutable(item, cas);
+                            match put_res {
+                                Ok(_) => KRPCMessage::Response {
+                                    transaction_id: tx_id,
+                                    response: ResponsePayload::Ping { id: local_id },
+                                    requester_ip: Some(from),
+                                },
+                                Err(e) => KRPCMessage::Error {
+                                    transaction_id: tx_id,
+                                    code: e.code,
+                                    message: e.message.to_string(),
+                                },
+                            }
+                        }
+                        _ => KRPCMessage::Error {
+                            transaction_id: tx_id,
+                            code: 203,
+                            message: "Incomplete mutable put arguments".to_string(),
+                        },
+                    }
+                } else {
+                    let put_res = self.item_storage.write().await.put_immutable(value);
+                    match put_res {
+                        Ok(_) => KRPCMessage::Response {
+                            transaction_id: tx_id,
+                            response: ResponsePayload::Ping { id: local_id },
+                            requester_ip: Some(from),
+                        },
+                        Err(e) => KRPCMessage::Error {
+                            transaction_id: tx_id,
+                            code: e.code,
+                            message: e.message.to_string(),
+                        },
+                    }
                 }
             }
         };
@@ -1466,6 +1874,85 @@ mod tests {
 
         let crawled = handle2.discover_infohashes([0x55u8; 20], 4).await;
         assert_eq!(crawled.len(), 3);
+
+        node1.shutdown();
+        node2.shutdown();
+    }
+
+    #[tokio::test]
+    async fn test_bep0044_immutable_and_mutable_put_get_over_udp() {
+        let config1 = DHTConfig {
+            bind_addr: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            enable_ipv6: false,
+            bootstrap_routers: vec![],
+            ..Default::default()
+        };
+        let (node1, handle1) = DHTNode::start(config1).await.unwrap();
+
+        let config2 = DHTConfig {
+            bind_addr: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            enable_ipv6: false,
+            bootstrap_routers: vec![],
+            ..Default::default()
+        };
+        let (node2, handle2) = DHTNode::start(config2).await.unwrap();
+
+        let addr1 = handle1.local_addr().unwrap();
+        handle2.ping(addr1).await.unwrap();
+
+        // 1. Immutable put + get
+        let imm_val = BencodedValue::String(b"Hello BEP 0044 Immutable!".to_vec());
+        let (imm_target, stored_imm) = handle2.put_immutable(imm_val.clone()).await.unwrap();
+        assert_eq!(stored_imm, 1);
+        let fetched_imm = handle2.get_immutable(imm_target).await.unwrap();
+        assert_eq!(fetched_imm, imm_val);
+
+        // 2. Mutable put + get + CAS update + stale seq filter
+        let seed = [0x77u8; 32];
+        let salt = b"my-salt".to_vec();
+        let mut_v1 = MutableItem::sign(
+            &seed,
+            BencodedValue::String(b"version-1".to_vec()),
+            1,
+            salt.clone(),
+        )
+        .unwrap();
+        let pk = mut_v1.public_key;
+
+        let (_, stored_v1) = handle2.put_mutable(mut_v1.clone(), None).await.unwrap();
+        assert_eq!(stored_v1, 1);
+
+        let fetched_v1 = handle2.get_mutable(pk, &salt, None).await.unwrap();
+        assert_eq!(fetched_v1.seq, 1);
+        assert_eq!(
+            fetched_v1.value,
+            BencodedValue::String(b"version-1".to_vec())
+        );
+
+        // CAS mismatch fails (stored=0)
+        let mut_v2 = MutableItem::sign(
+            &seed,
+            BencodedValue::String(b"version-2".to_vec()),
+            2,
+            salt.clone(),
+        )
+        .unwrap();
+        let (_, stored_bad_cas) = handle2.put_mutable(mut_v2.clone(), Some(99)).await.unwrap();
+        assert_eq!(stored_bad_cas, 0);
+
+        // Matching CAS succeeds (stored=1)
+        let (_, stored_ok_cas) = handle2.put_mutable(mut_v2.clone(), Some(1)).await.unwrap();
+        assert_eq!(stored_ok_cas, 1);
+
+        let fetched_v2 = handle2.get_mutable(pk, &salt, None).await.unwrap();
+        assert_eq!(fetched_v2.seq, 2);
+        assert_eq!(
+            fetched_v2.value,
+            BencodedValue::String(b"version-2".to_vec())
+        );
+
+        // Querying with `min_seq = Some(2)` omits value since cached version is already up-to-date
+        assert!(handle2.get_mutable(pk, &salt, Some(2)).await.is_none());
 
         node1.shutdown();
         node2.shutdown();
